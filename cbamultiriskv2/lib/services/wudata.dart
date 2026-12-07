@@ -1,7 +1,7 @@
 /*
 WU data (API Data Handling)
-last edit: 12/01/2026
-Change: Comments were added
+last edit: 27/11/2026
+Change: API key fallback (a throttled key no longer breaks the whole load), station/actual cache, HTTP status in errors
 */
 
 import 'package:flutter/material.dart';
@@ -21,7 +21,42 @@ const List<String> apiKeys = [
 String getRandomApiKey() {
   final random = Random();
   return apiKeys[random.nextInt(apiKeys.length)];
-} //Select random Key
+} //Select random Key (kept in case other files use it)
+
+// Keys rejected by the API (401 throttled / 403 / 429) and when it happened.
+// Top-level on purpose: it survives across WeatherStationService instances.
+final Map<String, DateTime> _rejectedKeys = {};
+const Duration _rejectedKeyCooldown = Duration(minutes: 10);
+
+List<String> _candidateKeys() {
+  final now = DateTime.now();
+  _rejectedKeys.removeWhere((_, t) => now.difference(t) > _rejectedKeyCooldown);
+  final available = apiKeys.where((k) => !_rejectedKeys.containsKey(k)).toList();
+  // If every key is marked as rejected we still try all of them (they may have recovered)
+  final list = available.isNotEmpty ? available : List<String>.from(apiKeys);
+  list.shuffle();
+  return list;
+}
+
+// GET with automatic fallback between keys. [urlWithoutKey] must already contain a '?' query.
+// Only key problems (401/403/429) move on to the next key; any other status is returned as is.
+Future<http.Response> getWithKeyFallback(String urlWithoutKey) async {
+  http.Response? last;
+  for (final key in _candidateKeys()) {
+    final response = await http
+        .get(Uri.parse('$urlWithoutKey&apiKey=$key'))
+        .timeout(const Duration(seconds: 20));
+
+    if (response.statusCode == 401 || response.statusCode == 403 || response.statusCode == 429) {
+      print('API key ${key.substring(0, 4)}... rejected: HTTP ${response.statusCode} ${response.body}');
+      _rejectedKeys[key] = DateTime.now();
+      last = response;
+      continue;
+    }
+    return response;
+  }
+  return last!; // candidates is never empty, so last is set if we get here
+}
 
 // This service is responsible for obtaining the nearest and most up-to-date weather station data, current readings, the weekly record, and the forecast for the next three days. 
 // This data will be displayed on the risk screen and used to calculate the risk of fire and flooding.
@@ -37,11 +72,11 @@ class WeatherStationService {
     final lat = position.latitude;
     final lon = position.longitude;
 
-    final url = 'https://api.weather.com/v3/location/near?geocode=$lat,$lon&product=pws&format=json&apiKey=${getRandomApiKey()}';
-    final response = await http.get(Uri.parse(url));
+    final url = 'https://api.weather.com/v3/location/near?geocode=$lat,$lon&product=pws&format=json';
+    final response = await getWithKeyFallback(url);
 
     if (response.statusCode != 200) {
-      throw Exception('Error getting API data');
+      throw Exception('Error getting API data (stations): HTTP ${response.statusCode}');
     } 
     else if (response.statusCode == 200) {  
       final data = json.decode(response.body);
@@ -78,7 +113,7 @@ class WeatherStationService {
       else {
         throw Exception("No valid station");
       }
-      // _stationSaved = data; //_stationSaved = stations.first; for the nearest station data
+      _stationSaved = _selectedStationData; // cache: the second call in the same load reuses the same station
     }
     return _selectedStationData!;
   }
@@ -90,9 +125,9 @@ class WeatherStationService {
     if (_selectedStationId == null) await getNearestStation(position);
 
     final stationId = _selectedStationId;
-    final url = 'https://api.weather.com/v2/pws/observations/current?stationId=$stationId&format=json&units=m&apiKey=${getRandomApiKey()}';
+    final url = 'https://api.weather.com/v2/pws/observations/current?stationId=$stationId&format=json&units=m';
 
-    final response = await http.get(Uri.parse(url));
+    final response = await getWithKeyFallback(url);
 
     if (response.statusCode == 200) {
       final data = json.decode(response.body);
@@ -104,7 +139,7 @@ class WeatherStationService {
       final double precipTotal = observation['metric']['precipTotal']?.toDouble() ?? 0.0;
       final double precipRate = observation['metric']['precipRate']?.toDouble() ?? 0.0;
 
-      return {
+      _actualDataSaved = {
         'temperature': temp,
         'windSpeed': windSpeed,
         'humidity': humidity,
@@ -112,9 +147,10 @@ class WeatherStationService {
         'precipRate': precipRate,
         'neighborhood': neighborhood,
       };
+      return _actualDataSaved!;
 
     } else {
-      throw Exception('error getting the actual weather data');
+      throw Exception('error getting the actual weather data: HTTP ${response.statusCode}');
     }
   }
 
@@ -125,9 +161,9 @@ class WeatherStationService {
     if (_selectedStationId == null) await getNearestStation(position);
 
     final stationId = _selectedStationId;
-    final url = 'https://api.weather.com/v2/pws/dailysummary/7day?stationId=$stationId&format=json&units=m&apiKey=${getRandomApiKey()}';
+    final url = 'https://api.weather.com/v2/pws/dailysummary/7day?stationId=$stationId&format=json&units=m';
     
-    final response = await http.get(Uri.parse(url));
+    final response = await getWithKeyFallback(url);
     
     if (response.statusCode == 200) {
       final data = json.decode(response.body);
@@ -182,7 +218,7 @@ class WeatherStationService {
 
       return _historicalDataSaved!;
     } else {
-      throw Exception('error getting historical data');
+      throw Exception('error getting historical data: HTTP ${response.statusCode}');
     }
   }
 
@@ -195,11 +231,11 @@ class WeatherStationService {
     final locale = Localizations.localeOf(context).languageCode;
     final lang = locale == 'es' ? 'es-ES' : 'en-US';
 
-    final url = "https://api.weather.com/v3/wx/forecast/daily/5day?geocode=$lat,$lon&format=json&units=m&language=$lang&apiKey=${getRandomApiKey()}";
-    final response = await http.get(Uri.parse(url));
+    final url = "https://api.weather.com/v3/wx/forecast/daily/5day?geocode=$lat,$lon&format=json&units=m&language=$lang";
+    final response = await getWithKeyFallback(url);
 
     if (response.statusCode != 200) {
-      throw Exception('error al obtener datos api');
+      throw Exception('error al obtener datos api (forecast): HTTP ${response.statusCode}');
     } 
     else if (response.statusCode == 200) {  
       final data = json.decode(response.body);
