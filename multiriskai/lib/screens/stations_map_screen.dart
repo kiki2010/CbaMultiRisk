@@ -3,7 +3,6 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../models/station_models.dart';
-
 import '../services/location_service.dart';
 import '../services/station_service.dart';
 
@@ -20,15 +19,328 @@ class StationsMapScreen extends StatefulWidget {
 }
 
 class _StationsMapScreenState extends State<StationsMapScreen> {
+  final _locationService = LocationService();
+  final _mapController = MapController();
+  late final StationService _stationService;
+
+  static const _radiusOptionsKm = [5.0, 15.0, 25.0, 50.0];
+  double _selectedRadiusKm = 25.0;
+
+  bool _isLoading = false;
+  UserLocation? _userLocation;
+  List<NearbyStation> _stations = const [];
+  String? _errorMessage;
+  LocationIssue? _locationIssue;
+
   @override
   void initState() {
     super.initState();
+    _stationService = StationService(apiKey: widget.apiKey);
+    _loadLocationAndStations();
+  }
+
+  @override
+  void dispose() {
+    _mapController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadLocationAndStations() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _locationIssue = null;
+    });
+
+    try {
+      final location = await _locationService.getCurrentLocation();
+      if (!mounted) return;
+      setState(() => _userLocation = location);
+
+      final nearby = await _stationService.fetchNearbyStations(
+        userLat: location.latitude,
+        userLon: location.longitude,
+        radiusKm: _selectedRadiusKm,
+      );
+
+      if (!mounted) return;
+      setState(() => _stations = nearby);
+    } on LocationException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = e.message;
+        _locationIssue = e.issue;
+        _stations = const [];
+      });
+    } on StationException catch (e) {
+      if (!mounted) return;
+      debugPrint('[StationsMap] ${e.message} | ${e.technicalDetail ?? ""}');
+      setState(() {
+        _errorMessage = e.message;
+        _stations = const [];
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = 'Error inesperado: $e';
+        _stations = const [];
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  void _showStationDetails(NearbyStation item) {
+    final s = item.station;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.name,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 4),
+                Text('ID: ${s.id} · Distancia: ${item.distanceKm.toStringAsFixed(2)} km'),
+                const SizedBox(height: 12),
+                Text('Coordenadas: ${s.latitude.toStringAsFixed(5)}, ${s.longitude.toStringAsFixed(5)}'),
+                Text('Fuente: ${s.source}'),
+                if (s.qcStatus != null) Text('Estado QC: ${s.qcStatus}'),
+                if (s.observedAtUtc != null)
+                  Text('Última actualización (UTC): ${s.observedAtUtc!.toIso8601String()}'),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: AppBar(
+        title: const Text('MultiRiskᴬᴵ — Mapa de estaciones'),
+        actions: [
+          IconButton(
+            onPressed: _isLoading ? null : _loadLocationAndStations,
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Actualizar',
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          _buildRadiusBar(),
+          Expanded(child: _buildContent()),
+        ],
+      ),
+      floatingActionButton: _userLocation == null
+          ? null
+          : FloatingActionButton(
+              onPressed: () {
+                _mapController.move(
+                  LatLng(_userLocation!.latitude, _userLocation!.longitude),
+                  11.5,
+                );
+              },
+              tooltip: 'Centrar en mi ubicación',
+              child: const Icon(Icons.my_location),
+            ),
+    );
+  }
 
+  Widget _buildRadiusBar() {
+    return Material(
+      elevation: 1,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          children: [
+            const Text('Radio: '),
+            const SizedBox(width: 4),
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: _radiusOptionsKm.map((km) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text('${km.toInt()} km'),
+                        selected: _selectedRadiusKm == km,
+                        onSelected: _isLoading
+                            ? null
+                            : (selected) {
+                                if (!selected || _selectedRadiusKm == km) return;
+                                setState(() => _selectedRadiusKm = km);
+                                _loadLocationAndStations();
+                              },
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildContent() {
+    if (_isLoading && _userLocation == null) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 12),
+            Text('Obteniendo ubicación y estaciones cercanas...'),
+          ],
+        ),
+      );
+    }
+
+    if (_userLocation == null && _errorMessage != null) {
+      return _buildFullError();
+    }
+
+    final userPoint = LatLng(_userLocation!.latitude, _userLocation!.longitude);
+
+    return Stack(
+      children: [
+        FlutterMap(
+          mapController: _mapController,
+          options: MapOptions(
+            initialCenter: userPoint,
+            initialZoom: 11.5,
+          ),
+          children: [
+            TileLayer(
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              // Reemplazá por el applicationId real de tu proyecto si lo cambiaste
+              userAgentPackageName: 'com.example.multiriskai',
+            ),
+            CircleLayer(
+              circles: [
+                CircleMarker(
+                  point: userPoint,
+                  radius: _selectedRadiusKm * 1000,
+                  useRadiusInMeter: true,
+                  color: Colors.teal.withAlpha(30),
+                  borderColor: Colors.teal,
+                  borderStrokeWidth: 2,
+                ),
+              ],
+            ),
+            MarkerLayer(
+              markers: [
+                // Marcador del usuario
+                Marker(
+                  point: userPoint,
+                  width: 40,
+                  height: 40,
+                  child: const Icon(
+                    Icons.person_pin_circle,
+                    color: Colors.blue,
+                    size: 40,
+                  ),
+                ),
+                // Marcadores de estaciones cercanas
+                ..._stations.map((item) {
+                  final s = item.station;
+                  return Marker(
+                    point: LatLng(s.latitude, s.longitude),
+                    width: 44,
+                    height: 44,
+                    child: GestureDetector(
+                      onTap: () => _showStationDetails(item),
+                      child: const Icon(
+                        Icons.location_on,
+                        color: Colors.red,
+                        size: 38,
+                      ),
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ],
+        ),
+        if (_isLoading)
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: LinearProgressIndicator(),
+          ),
+        if (_errorMessage != null || (!_isLoading && _stations.isEmpty))
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 16,
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  _errorMessage ??
+                      'No hay estaciones de Weather Underground dentro de '
+                          '${_selectedRadiusKm.toInt()} km. Probá ampliar el radio.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          )
+        else
+          Positioned(
+            left: 12,
+            top: 12,
+            child: Chip(
+              label: Text('${_stations.length} estaciones en ${_selectedRadiusKm.toInt()} km'),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildFullError() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.location_off, size: 48),
+            const SizedBox(height: 12),
+            Text(_errorMessage!, textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            if (_locationIssue == LocationIssue.serviceDisabled)
+              FilledButton(
+                onPressed: () => _locationService.openLocationSettings(),
+                child: const Text('Activar GPS'),
+              )
+            else if (_locationIssue == LocationIssue.permissionDeniedForever)
+              FilledButton(
+                onPressed: () => _locationService.openAppSettings(),
+                child: const Text('Abrir ajustes de la app'),
+              )
+            else
+              FilledButton(
+                onPressed: _loadLocationAndStations,
+                child: const Text('Reintentar'),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

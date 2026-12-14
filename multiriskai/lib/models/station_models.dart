@@ -19,3 +19,13 @@ class WeatherStation {
     this.qcStatus,
   });
 }
+
+class NearbyStation {
+  final WeatherStation station;
+  final double distanceKm;
+
+  const NearbyStation({
+    required this.station,
+    required this.distanceKm,
+  });
+}

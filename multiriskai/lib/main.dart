@@ -9,7 +9,7 @@ void main() {
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
-  static const String _wuApiKey = '';
+  static const String _wuApiKey = 'b6406d53bbee435a806d53bbee735ae1';
 
   // This widget is the root of your application.
   @override
