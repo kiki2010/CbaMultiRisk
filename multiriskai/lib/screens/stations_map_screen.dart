@@ -25,7 +25,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   late final StationService _stationService;
 
   static const _radiusOptionsKm = [5.0, 15.0, 25.0, 50.0];
-  double _selectedRadiusKm = 25.0;
+  double _selectedRadiusKm = 5.0;
 
   bool _isLoading = false;
   UserLocation? _userLocation;
@@ -185,7 +185,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                         selected: _selectedRadiusKm == km,
                         onSelected: (selected) {
                           if (!selected || _selectedRadiusKm == km) return;
-                          setState(() => _selectedRadiusKm == km);
+                          setState(() => _selectedRadiusKm = km);
                         },
                       ),
                     );
@@ -299,9 +299,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Text(
-                  _errorMessage ??
-                      'No hay estaciones de Weather Underground dentro de '
-                          '${_selectedRadiusKm.toInt()} km. Probá ampliar el radio.',
+                  _errorMessage ?? _emptyMessage(),
                   textAlign: TextAlign.center,
                 ),
               ),
