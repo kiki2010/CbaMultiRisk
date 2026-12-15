@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -36,6 +37,10 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     _allStations.where((s) => s.distanceKm <= _selectedRadiusKm).toList();
   NearbyStation? get _nearestStation =>
     _allStations.isEmpty ? null : _allStations.first;
+
+  List<NearbyStation> get _selectedStations =>
+    _allStations.take(2).toList();
+
   String? _errorMessage;
   LocationIssue? _locationIssue;
 
@@ -218,7 +223,14 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     }
 
     final userPoint = LatLng(_userLocation!.latitude, _userLocation!.longitude);
-
+    final selectedStations = _selectedStations;
+    final selectedIds = {
+      for (final s in selectedStations) {
+        s.station.id
+      }
+    };
+    final otherVisibleStations =
+        _visibleStations.where((s) => !selectedIds.contains(s.station.id));
     return Stack(
       children: [
         FlutterMap(
@@ -246,8 +258,8 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               ],
             ),
             CircleLayer(circles: [
-              for (final item in _visibleStations)
-                _buildCoverageCircle(item, isNearest: identical(item, _nearestStation)),
+              for (var i = 0; i < selectedStations.length; i++)
+                _buildCoverageCircle(selectedStations[i], isNearest: identical(selectedStations[i], _nearestStation)),
             ],),
             MarkerLayer(
               markers: [
@@ -263,22 +275,12 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                   ),
                 ),
                 // Marcadores de estaciones cercanas
-                ..._visibleStations.map((item) {
-                  final s = item.station;
-                  return Marker(
-                    point: LatLng(s.latitude, s.longitude),
-                    width: 44,
-                    height: 44,
-                    child: GestureDetector(
-                      onTap: () => _showStationDetails(item),
-                      child: const Icon(
-                        Icons.location_on,
-                        color: Colors.red,
-                        size: 38,
-                      ),
-                    ),
-                  );
-                }),
+                ...otherVisibleStations.map(
+                  (item) => _buildStationMarker(item, isSelected: false),
+                ),
+                ..._selectedStations.map(
+                  (item) => _buildStationMarker(item, isSelected: true),
+                ),
               ],
             ),
           ],
@@ -314,6 +316,23 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             ),
           ),
       ],
+    );
+  }
+
+  Marker _buildStationMarker(NearbyStation item, {required bool isSelected}) {
+    final s = item.station;
+    return Marker(
+      point: LatLng(s.latitude, s.longitude),
+      width: isSelected ? 52 : 44,
+      height: isSelected ? 52 : 44,
+      child: GestureDetector(
+        onTap: () => _showStationDetails(item),
+        child: Icon(
+          isSelected ? Icons.pin_drop : Icons.location_on,
+          color: isSelected ? Colors.deepOrange : Colors.red,
+          size: isSelected ? 46 : 38,
+        ),
+      )
     );
   }
 

@@ -36,7 +36,7 @@ class StationService {
     required double userLon,
     double? radiusKm,
   }) async {
-    if (apiKey.trim().isEmpty || apiKey == 'TU_API_KEY_AQUI') {
+    if (apiKey.trim().isEmpty || apiKey == '') {
       throw const StationException(
         'Falta configurar la API key de Weather Underground.',
       );
