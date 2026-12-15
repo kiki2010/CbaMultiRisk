@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
+import 'geo_utils.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -100,7 +100,7 @@ class StationService {
           continue;
         }
 
-        final distanceKm = _haversineKm(userLat, userLon, stationLat!, stationLon!);
+        final distanceKm = GeoUtils.haversineKm(userLat, userLon, stationLat!, stationLon!);
         if (distanceKm > radiusKm) continue;
 
         final rawName = _listItem(names, i)?.toString().trim();
@@ -179,19 +179,4 @@ class StationService {
     if (lat == 0.0 && lon == 0.0) return false;
     return true;
   }
-
-  static double _haversineKm(double lat1, double lon1, double lat2, double lon2) {
-    const earthRadiusKm = 6371.0;
-    final dLat = _degToRad(lat2 - lat1);
-    final dLon = _degToRad(lon2 - lon1);
-    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
-        math.cos(_degToRad(lat1)) *
-            math.cos(_degToRad(lat2)) *
-            math.sin(dLon / 2) *
-            math.sin(dLon / 2);
-    final c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
-    return earthRadiusKm * c;
-  }
-
-  static double _degToRad(double deg) => deg * (math.pi / 180.0);
 }

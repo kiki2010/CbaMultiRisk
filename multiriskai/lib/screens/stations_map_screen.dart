@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../models/station_models.dart';
+import '../models/geo_models.dart';
 import '../services/location_service.dart';
 import '../services/station_service.dart';
 
@@ -242,6 +243,10 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                 ),
               ],
             ),
+            CircleLayer(circles: [
+              for (var i = 0; i < _stations.length; i++)
+                _buildCoverageCircle(_stations[i], isNearest: i == 0),
+            ],),
             MarkerLayer(
               markers: [
                 // Marcador del usuario
@@ -309,6 +314,24 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             ),
           ),
       ],
+    );
+  }
+
+  CircleMarker _buildCoverageCircle(
+    NearbyStation item, {
+      required bool isNearest,
+    }
+  ) {
+    final coverage = CoverageCircle.fromStation(item.station);
+    final color = isNearest ? Colors.deepOrange : Colors.orange;
+
+    return CircleMarker(
+      point: LatLng(coverage.latitude, coverage.longitude),
+      radius: coverage.radiusMeter,
+      useRadiusInMeter: true,
+      color: color.withAlpha(isNearest ? 70 : 40),
+      borderColor: color,
+      borderStrokeWidth: isNearest ? 3 : 1.5,
     );
   }
 
