@@ -34,7 +34,7 @@ class StationService {
   Future<List<NearbyStation>> fetchNearbyStations({
     required double userLat,
     required double userLon,
-    required double radiusKm,
+    double? radiusKm,
   }) async {
     if (apiKey.trim().isEmpty || apiKey == 'TU_API_KEY_AQUI') {
       throw const StationException(
@@ -101,7 +101,7 @@ class StationService {
         }
 
         final distanceKm = GeoUtils.haversineKm(userLat, userLon, stationLat!, stationLon!);
-        if (distanceKm > radiusKm) continue;
+        if (radiusKm != null && distanceKm > radiusKm) continue;
 
         final rawName = _listItem(names, i)?.toString().trim();
         final epochSec = _toInt(_listItem(updateTimes, i));

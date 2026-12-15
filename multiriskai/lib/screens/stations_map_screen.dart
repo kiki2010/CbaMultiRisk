@@ -29,7 +29,13 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
   bool _isLoading = false;
   UserLocation? _userLocation;
-  List<NearbyStation> _stations = const [];
+  
+  
+  List<NearbyStation> _allStations = const [];
+  List<NearbyStation> get _visibleStations =>
+    _allStations.where((s) => s.distanceKm <= _selectedRadiusKm).toList();
+  NearbyStation? get _nearestStation =>
+    _allStations.isEmpty ? null : _allStations.first;
   String? _errorMessage;
   LocationIssue? _locationIssue;
 
@@ -61,30 +67,29 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       final nearby = await _stationService.fetchNearbyStations(
         userLat: location.latitude,
         userLon: location.longitude,
-        radiusKm: _selectedRadiusKm,
       );
 
       if (!mounted) return;
-      setState(() => _stations = nearby);
+      setState(() => _allStations = nearby);
     } on LocationException catch (e) {
       if (!mounted) return;
       setState(() {
         _errorMessage = e.message;
         _locationIssue = e.issue;
-        _stations = const [];
+        _allStations = const [];
       });
     } on StationException catch (e) {
       if (!mounted) return;
       debugPrint('[StationsMap] ${e.message} | ${e.technicalDetail ?? ""}');
       setState(() {
         _errorMessage = e.message;
-        _stations = const [];
+        _allStations = const [];
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _errorMessage = 'Error inesperado: $e';
-        _stations = const [];
+        _allStations = const [];
       });
     } finally {
       if (mounted) {
@@ -178,13 +183,10 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                       child: ChoiceChip(
                         label: Text('${km.toInt()} km'),
                         selected: _selectedRadiusKm == km,
-                        onSelected: _isLoading
-                            ? null
-                            : (selected) {
-                                if (!selected || _selectedRadiusKm == km) return;
-                                setState(() => _selectedRadiusKm = km);
-                                _loadLocationAndStations();
-                              },
+                        onSelected: (selected) {
+                          if (!selected || _selectedRadiusKm == km) return;
+                          setState(() => _selectedRadiusKm == km);
+                        },
                       ),
                     );
                   }).toList(),
@@ -244,8 +246,8 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               ],
             ),
             CircleLayer(circles: [
-              for (var i = 0; i < _stations.length; i++)
-                _buildCoverageCircle(_stations[i], isNearest: i == 0),
+              for (final item in _visibleStations)
+                _buildCoverageCircle(item, isNearest: identical(item, _nearestStation)),
             ],),
             MarkerLayer(
               markers: [
@@ -261,7 +263,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                   ),
                 ),
                 // Marcadores de estaciones cercanas
-                ..._stations.map((item) {
+                ..._visibleStations.map((item) {
                   final s = item.station;
                   return Marker(
                     point: LatLng(s.latitude, s.longitude),
@@ -288,7 +290,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             right: 0,
             child: LinearProgressIndicator(),
           ),
-        if (_errorMessage != null || (!_isLoading && _stations.isEmpty))
+        if (_errorMessage != null || (!_isLoading && _visibleStations.isEmpty))
           Positioned(
             left: 12,
             right: 12,
@@ -310,7 +312,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             left: 12,
             top: 12,
             child: Chip(
-              label: Text('${_stations.length} estaciones en ${_selectedRadiusKm.toInt()} km'),
+              label: Text('${_visibleStations.length} estaciones en ${_selectedRadiusKm.toInt()} km'),
             ),
           ),
       ],
@@ -333,6 +335,16 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       borderColor: color,
       borderStrokeWidth: isNearest ? 3 : 1.5,
     );
+  }
+
+  String _emptyMessage() {
+    final nearest = _nearestStation;
+    if (nearest == null) {
+      return 'No hay estaciones cerca de ti';
+    }
+    return 'No hay estaciones dentro de ${_selectedRadiusKm.toInt()} km. '
+      'La más cercana está a ${nearest.distanceKm.toStringAsFixed(1)} km. '
+      'Probá ampliar el radio.';
   }
 
   Widget _buildFullError() {
