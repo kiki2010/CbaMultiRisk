@@ -1,8 +1,5 @@
 // geo_models.dart
 
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
-
 import 'station_models.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -55,8 +52,8 @@ class GeoBound {
     for (final p in list) {
       if (p.latitude < south) south = p.latitude;
       if (p.latitude > north) north = p.latitude;
-      if (p.longitude > west) west = p.longitude;
-      if (p.longitude < east) east = p.longitude;
+      if (p.longitude < west) west = p.longitude;
+      if (p.longitude > east) east = p.longitude;
     }
 
     return GeoBound(south: south, north: north, east: east, west: west);
@@ -99,9 +96,11 @@ class AreaOfInterest {
   List<LatLng> get closedRing => [...ring, ring.first];
 
   Map<String, dynamic> toGeoJson() => {
-      'type' : 'Polygon',
-      'coordinates' :[
+    'type': 'Polygon',
+    'coordinates': [
+      [
         for (final p in closedRing) [p.longitude, p.latitude]
       ]
+    ],
   };
 }

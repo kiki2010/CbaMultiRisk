@@ -1,7 +1,6 @@
 // stations_map_screen.dart
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -227,9 +226,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     final userPoint = LatLng(_userLocation!.latitude, _userLocation!.longitude);
     final selectedStations = _selectedStations;
     final selectedIds = {
-      for (final s in selectedStations) {
-        s.station.id
-      }
+      for (final s in selectedStations) s.station.id,
     };
     final otherVisibleStations =
         _visibleStations.where((s) => !selectedIds.contains(s.station.id));
