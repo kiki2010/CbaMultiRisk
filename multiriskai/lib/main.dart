@@ -1,3 +1,11 @@
+/*
+Main File 🫩✌️
+  File location: ../lib/main.dart
+  Date: 16 / 12 / 2026
+  
+  It’s not as fun as it seems. it’s just settings.
+  Made by 'Kiki' 👩‍💻🧙‍♂️
+*/
 
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';

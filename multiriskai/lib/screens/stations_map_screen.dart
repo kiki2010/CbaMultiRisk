@@ -1,4 +1,11 @@
-// stations_map_screen.dart
+/*
+Map + Stations + Satellite Screen
+  File location: ../lib/screens/stations_map_screen.dart
+  Date: 16 / 12 / 2026
+  
+  Made by 'Kiki' 💻
+*/
+
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';

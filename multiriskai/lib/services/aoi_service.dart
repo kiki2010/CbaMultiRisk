@@ -1,4 +1,10 @@
-// aoi_service.dart
+/*
+Area of Interest (AoI not the same as AO3)
+  File location: ../lib/services/aoi_service.dart
+  Date: 16 / 12 / 2026
+  
+  Made by 'Kiki' 🤓
+*/
 
 import 'dart:math' as math;
 

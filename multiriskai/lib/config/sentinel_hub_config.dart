@@ -1,3 +1,10 @@
+/*
+Sentinel Config
+  File location: ../lib/config/sentinel_hub_config.dart
+  Date: 16 / 12 / 2026
+  
+  Made by 'Kiki' 💀
+*/
 class SentinelHubConfig {
   SentinelHubConfig._();
 

@@ -1,4 +1,10 @@
-// geo_models.dart
+/*
+Geo Models
+  File location: ../lib/models/geo_models.dart
+  Date: 16 / 12 / 2026
+  
+  Made by 'Kiki' 🫪
+*/
 
 import 'station_models.dart';
 import 'package:latlong2/latlong.dart';

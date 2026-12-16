@@ -1,3 +1,11 @@
+/*
+GeoTiff Decoder
+  File location: ../lib/services/geotiff_decoder.dart
+  Date: 16 / 12 / 2026
+  
+  Made by 'Kiki' 🙊
+*/
+
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;

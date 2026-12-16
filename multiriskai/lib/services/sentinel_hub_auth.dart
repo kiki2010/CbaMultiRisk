@@ -1,3 +1,11 @@
+/*
+Auth for API (Sentinel)
+  File location: ../lib/services/sentinel_hub_auth.dart
+  Date: 16 / 12 / 2026
+  
+  Made by 'Kiki' 🔏
+*/
+
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 

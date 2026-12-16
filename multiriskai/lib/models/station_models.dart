@@ -1,4 +1,10 @@
-// station_models.dart
+/*
+Stations Models
+  File location: ../lib/models/station_models.dart
+  Date: 16 / 12 / 2026
+  
+  Made by 'Kiki' ⛈️
+*/
 
 class WeatherStation {
   final String id;

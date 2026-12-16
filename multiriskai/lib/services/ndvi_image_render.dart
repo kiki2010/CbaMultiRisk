@@ -1,3 +1,10 @@
+/*
+NDVI image render
+  File location: ../lib/services/ndvi_image_render.dart
+  Date: 16 / 12 / 2026
+  
+  Made by 'Kiki' 📸
+*/
 
 import 'dart:typed_data';
 

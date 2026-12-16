@@ -1,4 +1,11 @@
-// station_service.dart
+/*
+Get Stations Data!!!!! (I❤️PWS)
+  File location: ../lib/services/station_service.dart
+  Date: 16 / 12 / 2026
+  
+  Made by 'Kiki' 
+  #1 Weather Stations Fan
+*/
 
 import 'dart:async';
 import 'dart:convert';

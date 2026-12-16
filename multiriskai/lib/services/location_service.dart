@@ -1,4 +1,10 @@
-// location_service.dart
+/*
+Location Services
+  File location: ../lib/services/location_service.dart
+  Date: 16 / 12 / 2026
+  
+  Made by 'Kiki' 📌
+*/
 
 import 'dart:async';      
 import 'package:geolocator/geolocator.dart';

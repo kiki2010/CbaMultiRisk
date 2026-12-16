@@ -1,3 +1,10 @@
+/*
+NDVI Models
+  File location: ../lib/models/ndvi_models.dart
+  Date: 16 / 12 / 2026
+  
+  Made by 'Kiki' 🌱
+*/
 
 import 'dart:typed_data';
 

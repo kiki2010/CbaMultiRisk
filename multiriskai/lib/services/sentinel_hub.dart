@@ -1,3 +1,10 @@
+/*
+Sentinel Hub
+  File location: ../lib/services/sentinel_hub.dart
+  Date: 16 / 12 / 2026
+  
+  Made by 'Kiki' 😝
+*/
 
 import 'dart:convert';
 
