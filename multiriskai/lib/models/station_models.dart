@@ -1,3 +1,5 @@
+// station_models.dart
+
 class WeatherStation {
   final String id;
   final String name;
