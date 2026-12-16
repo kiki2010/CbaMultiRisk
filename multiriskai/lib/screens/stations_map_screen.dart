@@ -1,4 +1,5 @@
 // stations_map_screen.dart
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -6,12 +7,13 @@ import 'package:latlong2/latlong.dart';
 
 import '../models/station_models.dart';
 import '../models/geo_models.dart';
+import '../models/ndvi_models.dart';
+
 import '../services/location_service.dart';
 import '../services/station_service.dart';
-
 import '../services/aoi_service.dart';
 import '../services/sentinel_hub.dart';
-import '../models/ndvi_models.dart';
+import '../services/ndvi_image_render.dart';
 
 class StationsMapScreen extends StatefulWidget {
   final String apiKey;
@@ -32,13 +34,16 @@ class StationsMapScreen extends StatefulWidget {
 class _StationsMapScreenState extends State<StationsMapScreen> {
   final _locationService = LocationService();
   final _mapController = MapController();
-  late final StationService _stationService;
 
+  late final StationService _stationService;
   late final SentinelHubService _sentinelHubService;
+
   final _aoiService = const AoiService();
+  final _ndviImageRenderer = NdviImageRenderer();
 
   AreaOfInterest? _areaOfInterest;
   NdviRaster? _ndviRaster;
+  Uint8List? _ndviImageBytes;
 
   bool _isLoadingNdvi = false;
   String? _ndviErrorMessage;
@@ -47,17 +52,21 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   double _selectedRadiusKm = 5.0;
 
   bool _isLoading = false;
+
   UserLocation? _userLocation;
-  
-  
+
   List<NearbyStation> _allStations = const [];
+
   List<NearbyStation> get _visibleStations =>
-    _allStations.where((s) => s.distanceKm <= _selectedRadiusKm).toList();
+      _allStations
+          .where((s) => s.distanceKm <= _selectedRadiusKm)
+          .toList();
+
   NearbyStation? get _nearestStation =>
-    _allStations.isEmpty ? null : _allStations.first;
+      _allStations.isEmpty ? null : _allStations.first;
 
   List<NearbyStation> get _selectedStations =>
-    _allStations.take(2).toList();
+      _allStations.take(2).toList();
 
   String? _errorMessage;
   LocationIssue? _locationIssue;
@@ -88,11 +97,16 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       _isLoading = true;
       _errorMessage = null;
       _locationIssue = null;
+      _ndviErrorMessage = null;
+      _ndviRaster = null;
+      _ndviImageBytes = null;
     });
 
     try {
       final location = await _locationService.getCurrentLocation();
+
       if (!mounted) return;
+
       setState(() => _userLocation = location);
 
       final nearby = await _stationService.fetchNearbyStations(
@@ -101,6 +115,8 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       );
 
       if (!mounted) return;
+
+      setState(() => _allStations = nearby);
 
       final aoi = _aoiService.build(
         userLat: location.latitude,
@@ -113,10 +129,9 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       setState(() => _areaOfInterest = aoi);
 
       await _loadNdvi(aoi);
-
-      setState(() => _allStations = nearby);
     } on LocationException catch (e) {
       if (!mounted) return;
+
       setState(() {
         _errorMessage = e.message;
         _locationIssue = e.issue;
@@ -124,13 +139,18 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       });
     } on StationException catch (e) {
       if (!mounted) return;
-      debugPrint('[StationsMap] ${e.message} | ${e.technicalDetail ?? ""}');
+
+      debugPrint(
+        '[StationsMap] ${e.message} | ${e.technicalDetail ?? ""}',
+      );
+
       setState(() {
         _errorMessage = e.message;
         _allStations = const [];
       });
     } catch (e) {
       if (!mounted) return;
+
       setState(() {
         _errorMessage = 'Error inesperado: $e';
         _allStations = const [];
@@ -151,11 +171,19 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     try {
       final now = DateTime.now().toUtc();
 
-      final raster = await _sentinelHubService.getNdvi(aoi: aoi, from: now.subtract(const Duration(days:30)), to: now);
+      final raster = await _sentinelHubService.getNdvi(
+        aoi: aoi,
+        from: now.subtract(const Duration(days: 30)),
+        to: now,
+      );
+
+      final imageBytes = _ndviImageRenderer.render(raster);
 
       if (!mounted) return;
+
       setState(() {
         _ndviRaster = raster;
+        _ndviImageBytes = imageBytes;
       });
 
       debugPrint(
@@ -182,6 +210,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
   void _showStationDetails(NearbyStation item) {
     final s = item.station;
+
     showModalBottomSheet<void>(
       context: context,
       builder: (context) {
@@ -197,13 +226,24 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 const SizedBox(height: 4),
-                Text('ID: ${s.id} · Distancia: ${item.distanceKm.toStringAsFixed(2)} km'),
+                Text(
+                  'ID: ${s.id} · Distancia: '
+                  '${item.distanceKm.toStringAsFixed(2)} km',
+                ),
                 const SizedBox(height: 12),
-                Text('Coordenadas: ${s.latitude.toStringAsFixed(5)}, ${s.longitude.toStringAsFixed(5)}'),
+                Text(
+                  'Coordenadas: '
+                  '${s.latitude.toStringAsFixed(5)}, '
+                  '${s.longitude.toStringAsFixed(5)}',
+                ),
                 Text('Fuente: ${s.source}'),
-                if (s.qcStatus != null) Text('Estado QC: ${s.qcStatus}'),
+                if (s.qcStatus != null)
+                  Text('Estado QC: ${s.qcStatus}'),
                 if (s.observedAtUtc != null)
-                  Text('Última actualización (UTC): ${s.observedAtUtc!.toIso8601String()}'),
+                  Text(
+                    'Última actualización (UTC): '
+                    '${s.observedAtUtc!.toIso8601String()}',
+                  ),
               ],
             ),
           ),
@@ -219,7 +259,9 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
         title: const Text('MultiRiskᴬᴵ — Mapa de estaciones'),
         actions: [
           IconButton(
-            onPressed: _isLoading ? null : _loadLocationAndStations,
+            onPressed: _isLoading || _isLoadingNdvi
+                ? null
+                : _loadLocationAndStations,
             icon: const Icon(Icons.refresh),
             tooltip: 'Actualizar',
           ),
@@ -236,7 +278,10 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
           : FloatingActionButton(
               onPressed: () {
                 _mapController.move(
-                  LatLng(_userLocation!.latitude, _userLocation!.longitude),
+                  LatLng(
+                    _userLocation!.latitude,
+                    _userLocation!.longitude,
+                  ),
                   11.5,
                 );
               },
@@ -250,7 +295,10 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     return Material(
       elevation: 1,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 8,
+        ),
         child: Row(
           children: [
             const Text('Radio: '),
@@ -266,7 +314,10 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                         label: Text('${km.toInt()} km'),
                         selected: _selectedRadiusKm == km,
                         onSelected: (selected) {
-                          if (!selected || _selectedRadiusKm == km) return;
+                          if (!selected || _selectedRadiusKm == km) {
+                            return;
+                          }
+
                           setState(() => _selectedRadiusKm = km);
                         },
                       ),
@@ -299,13 +350,21 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       return _buildFullError();
     }
 
-    final userPoint = LatLng(_userLocation!.latitude, _userLocation!.longitude);
+    final userPoint = LatLng(
+      _userLocation!.latitude,
+      _userLocation!.longitude,
+    );
+
     final selectedStations = _selectedStations;
+
     final selectedIds = {
       for (final s in selectedStations) s.station.id,
     };
-    final otherVisibleStations =
-        _visibleStations.where((s) => !selectedIds.contains(s.station.id));
+
+    final otherVisibleStations = _visibleStations.where(
+      (s) => !selectedIds.contains(s.station.id),
+    );
+
     return Stack(
       children: [
         FlutterMap(
@@ -316,10 +375,55 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
           ),
           children: [
             TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              // Reemplazá por el applicationId real de tu proyecto si lo cambiaste
+              urlTemplate:
+                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
               userAgentPackageName: 'com.example.multiriskai',
             ),
+
+            if (_ndviRaster != null &&
+              _ndviImageBytes != null &&
+              _areaOfInterest != null)
+            OverlayImageLayer(
+              overlayImages: [
+                OverlayImage(
+                  imageProvider: MemoryImage(_ndviImageBytes!),
+                  bounds: LatLngBounds(
+                    LatLng(
+                      _ndviRaster!.bounds.south,
+                      _ndviRaster!.bounds.west,
+                    ),
+                    LatLng(
+                      _ndviRaster!.bounds.north,
+                      _ndviRaster!.bounds.east,
+                    ),
+                  ),
+                  opacity: 0.70,
+                  gaplessPlayback: true,
+                ),
+              ],
+            ),
+
+            if (_ndviRaster != null && _ndviImageBytes != null)
+              OverlayImageLayer(
+                overlayImages: [
+                  OverlayImage(
+                    imageProvider: MemoryImage(_ndviImageBytes!),
+                    bounds: LatLngBounds(
+                      LatLng(
+                        _ndviRaster!.bounds.south,
+                        _ndviRaster!.bounds.west,
+                      ),
+                      LatLng(
+                        _ndviRaster!.bounds.north,
+                        _ndviRaster!.bounds.east,
+                      ),
+                    ),
+                    opacity: 0.70,
+                    gaplessPlayback: true,
+                  ),
+                ],
+              ),
+
             CircleLayer(
               circles: [
                 CircleMarker(
@@ -332,13 +436,22 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                 ),
               ],
             ),
-            CircleLayer(circles: [
-              for (var i = 0; i < selectedStations.length; i++)
-                _buildCoverageCircle(selectedStations[i], isNearest: identical(selectedStations[i], _nearestStation)),
-            ],),
+
+            CircleLayer(
+              circles: [
+                for (var i = 0; i < selectedStations.length; i++)
+                  _buildCoverageCircle(
+                    selectedStations[i],
+                    isNearest: identical(
+                      selectedStations[i],
+                      _nearestStation,
+                    ),
+                  ),
+              ],
+            ),
+
             MarkerLayer(
               markers: [
-                // Marcador del usuario
                 Marker(
                   point: userPoint,
                   width: 40,
@@ -349,25 +462,84 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                     size: 40,
                   ),
                 ),
-                // Marcadores de estaciones cercanas
+
                 ...otherVisibleStations.map(
-                  (item) => _buildStationMarker(item, isSelected: false),
+                  (item) => _buildStationMarker(
+                    item,
+                    isSelected: false,
+                  ),
                 ),
+
                 ..._selectedStations.map(
-                  (item) => _buildStationMarker(item, isSelected: true),
+                  (item) => _buildStationMarker(
+                    item,
+                    isSelected: true,
+                  ),
                 ),
               ],
             ),
           ],
         ),
-        if (_isLoading)
+
+        if (_isLoading || _isLoadingNdvi)
           const Positioned(
             top: 0,
             left: 0,
             right: 0,
             child: LinearProgressIndicator(),
           ),
-        if (_errorMessage != null || (!_isLoading && _visibleStations.isEmpty))
+
+        if (_isLoadingNdvi)
+          const Positioned(
+            top: 12,
+            right: 12,
+            child: Chip(
+              avatar: SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                ),
+              ),
+              label: Text('Cargando NDVI'),
+            ),
+          )
+        else if (_ndviRaster != null)
+          const Positioned(
+            top: 12,
+            right: 12,
+            child: Chip(
+              avatar: Icon(
+                Icons.satellite_alt,
+                size: 18,
+              ),
+              label: Text('NDVI activo'),
+            ),
+          ),
+
+        if (_ndviErrorMessage != null)
+          Positioned(
+            left: 12,
+            right: 12,
+            top: 60,
+            child: Card(
+              color: Theme.of(context).colorScheme.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'Error al obtener NDVI:\n$_ndviErrorMessage',
+                  style: TextStyle(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .onErrorContainer,
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+        if (_errorMessage != null ||
+            (!_isLoading && _visibleStations.isEmpty))
           Positioned(
             left: 12,
             right: 12,
@@ -387,15 +559,22 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             left: 12,
             top: 12,
             child: Chip(
-              label: Text('${_visibleStations.length} estaciones en ${_selectedRadiusKm.toInt()} km'),
+              label: Text(
+                '${_visibleStations.length} estaciones '
+                'en ${_selectedRadiusKm.toInt()} km',
+              ),
             ),
           ),
       ],
     );
   }
 
-  Marker _buildStationMarker(NearbyStation item, {required bool isSelected}) {
+  Marker _buildStationMarker(
+    NearbyStation item, {
+    required bool isSelected,
+  }) {
     final s = item.station;
+
     return Marker(
       point: LatLng(s.latitude, s.longitude),
       width: isSelected ? 52 : 44,
@@ -407,20 +586,25 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
           color: isSelected ? Colors.deepOrange : Colors.red,
           size: isSelected ? 46 : 38,
         ),
-      )
+      ),
     );
   }
 
   CircleMarker _buildCoverageCircle(
     NearbyStation item, {
-      required bool isNearest,
-    }
-  ) {
+    required bool isNearest,
+  }) {
     final coverage = CoverageCircle.fromStation(item.station);
-    final color = isNearest ? Colors.deepOrange : Colors.orange;
+
+    final color = isNearest
+        ? Colors.deepOrange
+        : Colors.orange;
 
     return CircleMarker(
-      point: LatLng(coverage.latitude, coverage.longitude),
+      point: LatLng(
+        coverage.latitude,
+        coverage.longitude,
+      ),
       radius: coverage.radiusMeter,
       useRadiusInMeter: true,
       color: color.withAlpha(isNearest ? 70 : 40),
@@ -431,12 +615,16 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
   String _emptyMessage() {
     final nearest = _nearestStation;
+
     if (nearest == null) {
       return 'No hay estaciones cerca de ti';
     }
-    return 'No hay estaciones dentro de ${_selectedRadiusKm.toInt()} km. '
-      'La más cercana está a ${nearest.distanceKm.toStringAsFixed(1)} km. '
-      'Probá ampliar el radio.';
+
+    return 'No hay estaciones dentro de '
+        '${_selectedRadiusKm.toInt()} km. '
+        'La más cercana está a '
+        '${nearest.distanceKm.toStringAsFixed(1)} km. '
+        'Probá ampliar el radio.';
   }
 
   Widget _buildFullError() {
@@ -448,16 +636,22 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
           children: [
             const Icon(Icons.location_off, size: 48),
             const SizedBox(height: 12),
-            Text(_errorMessage!, textAlign: TextAlign.center),
+            Text(
+              _errorMessage!,
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 16),
             if (_locationIssue == LocationIssue.serviceDisabled)
               FilledButton(
-                onPressed: () => _locationService.openLocationSettings(),
+                onPressed: () =>
+                    _locationService.openLocationSettings(),
                 child: const Text('Activar GPS'),
               )
-            else if (_locationIssue == LocationIssue.permissionDeniedForever)
+            else if (_locationIssue ==
+                LocationIssue.permissionDeniedForever)
               FilledButton(
-                onPressed: () => _locationService.openAppSettings(),
+                onPressed: () =>
+                    _locationService.openAppSettings(),
                 child: const Text('Abrir ajustes de la app'),
               )
             else
