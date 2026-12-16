@@ -9,12 +9,20 @@ import '../models/geo_models.dart';
 import '../services/location_service.dart';
 import '../services/station_service.dart';
 
+import '../services/aoi_service.dart';
+import '../services/sentinel_hub.dart';
+import '../models/ndvi_models.dart';
+
 class StationsMapScreen extends StatefulWidget {
   final String apiKey;
+  final String sentinelClientId;
+  final String sentinelClientSecret;
 
   const StationsMapScreen({
     super.key,
     required this.apiKey,
+    required this.sentinelClientId,
+    required this.sentinelClientSecret,
   });
 
   @override
@@ -25,6 +33,15 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   final _locationService = LocationService();
   final _mapController = MapController();
   late final StationService _stationService;
+
+  late final SentinelHubService _sentinelHubService;
+  final _aoiService = const AoiService();
+
+  AreaOfInterest? _areaOfInterest;
+  NdviRaster? _ndviRaster;
+
+  bool _isLoadingNdvi = false;
+  String? _ndviErrorMessage;
 
   static const _radiusOptionsKm = [5.0, 15.0, 25.0, 50.0];
   double _selectedRadiusKm = 5.0;
@@ -48,12 +65,20 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   @override
   void initState() {
     super.initState();
+
     _stationService = StationService(apiKey: widget.apiKey);
+
+    _sentinelHubService = SentinelHubService(
+      clientId: widget.sentinelClientId,
+      clientSecret: widget.sentinelClientSecret,
+    );
+
     _loadLocationAndStations();
   }
 
   @override
   void dispose() {
+    _sentinelHubService.dispose();
     _mapController.dispose();
     super.dispose();
   }
@@ -76,6 +101,19 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       );
 
       if (!mounted) return;
+
+      final aoi = _aoiService.build(
+        userLat: location.latitude,
+        userLon: location.longitude,
+        stations: nearby.take(2).toList(),
+      );
+
+      if (!mounted) return;
+
+      setState(() => _areaOfInterest = aoi);
+
+      await _loadNdvi(aoi);
+
       setState(() => _allStations = nearby);
     } on LocationException catch (e) {
       if (!mounted) return;
@@ -100,6 +138,44 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _loadNdvi(AreaOfInterest aoi) async {
+    setState(() {
+      _isLoadingNdvi = true;
+      _ndviErrorMessage = null;
+    });
+
+    try {
+      final now = DateTime.now().toUtc();
+
+      final raster = await _sentinelHubService.getNdvi(aoi: aoi, from: now.subtract(const Duration(days:30)), to: now);
+
+      if (!mounted) return;
+      setState(() {
+        _ndviRaster = raster;
+      });
+
+      debugPrint(
+        '[NDVI] Raster recibido: '
+        '${raster.width}x${raster.height} | '
+        'Mínimo: ${raster.minimum} | '
+        'Máximo: ${raster.maximum} | '
+        'Promedio: ${raster.mean}',
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _ndviErrorMessage = e.toString();
+      });
+
+      debugPrint('[NDVI] Error: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingNdvi = false);
       }
     }
   }

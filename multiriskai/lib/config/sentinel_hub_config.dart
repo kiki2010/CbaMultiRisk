@@ -1,9 +1,13 @@
 class SentinelHubConfig {
   SentinelHubConfig._();
 
-  static const String baseUrl = 'http://10.0.2.2:8000';
+  static const String tokenUrl =
+    'https://identity.dataspace.copernicus.eu/auth/realms/CDSE/protocol/openid-connect/token';
+  
+  static const String processUrl =
+    'https://sh.dataspace.copernicus.eu/process/v1';
+  
+  static Uri get tokenUri => Uri.parse(tokenUrl);
 
-  static const String ndviEndpoint = '/api/ndvi';
-
-  static Uri get ndviUri => Uri.parse('$baseUrl$ndviEndpoint');
+  static Uri get processUri => Uri.parse(processUrl);
 }

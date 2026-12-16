@@ -1,19 +1,47 @@
-// main.dart
 
 import 'package:flutter/material.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'screens/stations_map_screen.dart';
 
-void main() {
-  runApp(const MyApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await dotenv.load(fileName: '.env');
+
+  final clientId = dotenv.env['SENTINEL_CLIENT_ID'];
+  final clientSecret = dotenv.env['SENTINEL_CLIENT_SECRET'];
+
+  if (clientId == null ||
+      clientId.isEmpty ||
+      clientSecret == null ||
+      clientSecret.isEmpty) {
+    throw StateError(
+      'Faltan las credenciales de Sentinel Hub en el archivo .env',
+    );
+  }
+
+  runApp(
+    MyApp(
+      sentinelClientId: clientId,
+      sentinelClientSecret: clientSecret,
+    ),
+  );
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final String sentinelClientId;
+  final String sentinelClientSecret;
 
-  static const String _wuApiKey = 'b6406d53bbee435a806d53bbee735ae1';
+  const MyApp({
+    super.key,
+    required this.sentinelClientId,
+    required this.sentinelClientSecret,
+  });
 
-  // This widget is the root of your application.
+  static const String _wuApiKey =
+      'b6406d53bbee435a806d53bbee735ae1';
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -23,7 +51,11 @@ class MyApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
         useMaterial3: true,
       ),
-      home: StationsMapScreen(apiKey: _wuApiKey),
+      home: StationsMapScreen(
+        apiKey: _wuApiKey,
+        sentinelClientId: sentinelClientId,
+        sentinelClientSecret: sentinelClientSecret,
+      ),
     );
   }
 }

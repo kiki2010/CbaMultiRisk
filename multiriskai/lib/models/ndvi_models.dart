@@ -1,14 +1,15 @@
-// ndvi_models.dart
 
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'geo_models.dart';
 
 class NdviRaster {
-  final Uint8List imageBytes;
+  final Float32List values;
+
+  final Uint8List validPixels;
+
   final GeoBound bounds;
-  
+
   final int width;
   final int height;
 
@@ -19,41 +20,29 @@ class NdviRaster {
   final DateTime? acquisitionDate;
 
   const NdviRaster({
-    required this.imageBytes,
+    required this.values,
+    required this.validPixels,
     required this.bounds,
     required this.width,
     required this.height,
     this.minimum,
     this.maximum,
     this.mean,
-    this.acquisitionDate
-  });
+    this.acquisitionDate,
+  }) : assert(values.length == width * height),
+       assert(validPixels.length == width * height);
 
-  factory NdviRaster.fromJson(Map<String, dynamic> json) {
-    final imageBase64 = json['imageBase64'] as String;
+  double? valueAt(int x, int y) {
+    if (x < 0 || x >= width || y < 0 || y >= height) {
+      return null;
+    }
 
-    final boundsJson = json['bounds'] as Map<String, dynamic>;
+    final index = y * width + x;
 
-    return NdviRaster(
-      imageBytes: base64Decode(imageBase64),
+    if (validPixels[index] == 0) {
+      return null;
+    }
 
-      bounds: GeoBound(
-        west: (boundsJson['west'] as num).toDouble(),
-        south: (boundsJson['south'] as num).toDouble(),
-        east: (boundsJson['east'] as num).toDouble(),
-        north: (boundsJson['north'] as num).toDouble(),
-      ),
-
-      width: (json['width'] as num).toInt(),
-      height: (json['height'] as num).toInt(),
-
-      maximum: (json['maximum'] as num?)?.toDouble(),
-      minimum: (json['minimum'] as num?)?.toDouble(),
-      mean: (json['mean'] as num?)?.toDouble(),
-
-      acquisitionDate: json['acquisitionDate'] != null
-        ? DateTime.parse(json['acquisitionDate'] as String)
-        :null,
-    );
+    return values[index];
   }
 }
