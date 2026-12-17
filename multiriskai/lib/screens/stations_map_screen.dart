@@ -205,6 +205,14 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             to: now,
           );
           break;
+        
+        case SpectralIndexType.ndwi:
+          raster = await _sentinelHubService.getNdwi(
+            aoi: aoi,
+            from: from,
+            to: now,
+          );
+          break;
 
         default:
           throw UnsupportedError(
@@ -434,6 +442,12 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             value: SpectralIndexType.ndmi,
             label: Text('NDMI'),
             icon: Icon(Icons.water_drop)
+          ),
+
+          ButtonSegment<SpectralIndexType>(
+            value: SpectralIndexType.ndwi,
+            label: Text('NDWI'),
+            icon: Icon(Icons.water)
           ),
         ],
         selected: {_selectedIndex},

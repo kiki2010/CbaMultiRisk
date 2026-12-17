@@ -37,7 +37,7 @@ class NdviImageRenderer {
           SpectralIndexType.ndvi => _colorForNdvi(value),
           SpectralIndexType.ndmi => _colorForNdmi(value),
           SpectralIndexType.nbr => _colorForNdmi(value),
-          SpectralIndexType.ndwi => _colorForNdmi(value),
+          SpectralIndexType.ndwi => _colorForNdwi(value),
         };
 
         output.setPixelRgba(
@@ -78,6 +78,19 @@ class NdviImageRenderer {
       (1.0, (15, 55, 130)),
     ];
 
+    return _interpolateStops(value, stops);
+  }
+
+  // NDWI: detección de agua
+  (int, int, int) _colorForNdwi(double value) {
+    final stops = [
+      (-1.0, (145, 75, 45)),
+      (-0.3, (205, 145, 85)),
+      (0.0, (225, 220, 175)),
+      (0.2, (125, 195, 215)),
+      (0.5, (40, 135, 195)),
+      (1.0, (10, 55, 145)),
+    ];
     return _interpolateStops(value, stops);
   }
 

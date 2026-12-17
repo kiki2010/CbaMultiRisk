@@ -4,7 +4,7 @@ Sentinel Hub
   File location: ../lib/services/sentinel_hub.dart
   Date: 17 / 12 / 2026
 
-  Comment: added NDMI
+  Comment: added NDWI
 
   Made by 'Kiki' 😝
 */
@@ -39,83 +39,124 @@ class SentinelHubService {
 
   // NDVI: estado de la vegetación.
   static const String _ndviEvalscript = '''
-//VERSION=3
+  //VERSION=3
 
-function setup() {
-  return {
-    input: ["B04", "B08", "SCL", "dataMask"],
-    output: {
-      bands: 1,
-      sampleType: "FLOAT32"
+  function setup() {
+    return {
+      input: ["B04", "B08", "SCL", "dataMask"],
+      output: {
+        bands: 1,
+        sampleType: "FLOAT32"
+      }
+    };
+  }
+
+  function evaluatePixel(sample) {
+    if (
+      sample.dataMask === 0 ||
+      sample.SCL === 0 ||
+      sample.SCL === 1 ||
+      sample.SCL === 3 ||
+      sample.SCL === 8 ||
+      sample.SCL === 9 ||
+      sample.SCL === 10 ||
+      sample.SCL === 11
+    ) {
+      return [NaN];
     }
-  };
-}
 
-function evaluatePixel(sample) {
-  if (
-    sample.dataMask === 0 ||
-    sample.SCL === 0 ||
-    sample.SCL === 1 ||
-    sample.SCL === 3 ||
-    sample.SCL === 8 ||
-    sample.SCL === 9 ||
-    sample.SCL === 10 ||
-    sample.SCL === 11
-  ) {
-    return [NaN];
+    var denominator = sample.B08 + sample.B04;
+
+    if (denominator === 0) {
+      return [NaN];
+    }
+
+    var ndvi = (sample.B08 - sample.B04) / denominator;
+
+    return [ndvi];
   }
-
-  var denominator = sample.B08 + sample.B04;
-
-  if (denominator === 0) {
-    return [NaN];
-  }
-
-  var ndvi = (sample.B08 - sample.B04) / denominator;
-
-  return [ndvi];
-}
-''';
+  ''';
 
   // NDMI: humedad de la vegetación.
   static const String _ndmiEvalscript = '''
-//VERSION=3
+  //VERSION=3
 
-function setup() {
-  return {
-    input: ["B08", "B11", "SCL", "dataMask"],
-    output: {
-      bands: 1,
-      sampleType: "FLOAT32"
+  function setup() {
+    return {
+      input: ["B08", "B11", "SCL", "dataMask"],
+      output: {
+        bands: 1,
+        sampleType: "FLOAT32"
+      }
+    };
+  }
+
+  function evaluatePixel(sample) {
+    if (
+      sample.dataMask === 0 ||
+      sample.SCL === 0 ||
+      sample.SCL === 1 ||
+      sample.SCL === 3 ||
+      sample.SCL === 8 ||
+      sample.SCL === 9 ||
+      sample.SCL === 10 ||
+      sample.SCL === 11
+    ) {
+      return [NaN];
     }
-  };
-}
 
-function evaluatePixel(sample) {
-  if (
-    sample.dataMask === 0 ||
-    sample.SCL === 0 ||
-    sample.SCL === 1 ||
-    sample.SCL === 3 ||
-    sample.SCL === 8 ||
-    sample.SCL === 9 ||
-    sample.SCL === 10 ||
-    sample.SCL === 11
-  ) {
-    return [NaN];
+    var denominator = sample.B08 + sample.B11;
+
+    if (denominator === 0) {
+      return [NaN];
+    }
+
+    var ndmi = (sample.B08 - sample.B11) / denominator;
+
+    return [ndmi];
+  }
+  ''';
+
+  // NDWI --> Detección de superficie de AGUA
+  static const String _ndwiEvalscript = '''
+  //VERSION=3
+
+  function setup() {
+    return {
+      input: ["B03", "B08", "SCL", "dataMask"],
+      output: {
+        bands: 1,
+        sampleType: "FLOAT32"
+      }
+    };
   }
 
-  var denominator = sample.B08 + sample.B11;
+  function evaluatePixel(sample) {
+    if (
+      sample.dataMask === 0 ||
+      sample.SCL === 0 ||
+      sample.SCL === 1 ||
+      sample.SCL === 3 ||
+      sample.SCL === 8 ||
+      sample.SCL === 9 ||
+      sample.SCL === 10 ||
+      sample.SCL === 11
+    ) {
+      return [NaN];
+    }
 
-  if (denominator === 0) {
-    return [NaN];
+    var denominator = sample.B03 + sample.B08;
+
+    if (denominator === 0) {
+      return [NaN];
+    }
+
+    var ndwi = (sample.B03 - sample.B08) / denominator;
+
+    return [ndwi];
   }
-
-  var ndmi = (sample.B08 - sample.B11) / denominator;
-
-  return [ndmi];
-}
-''';
+  '''
+  ;
 
   Future<SpectralIndexRaster> getNdvi({
     required AreaOfInterest aoi,
@@ -144,6 +185,21 @@ function evaluatePixel(sample) {
       to: to,
       evalscript: _ndmiEvalscript,
       indexName: 'NDMI',
+    );
+  }
+
+  Future<SpectralIndexRaster> getNdwi({
+    required AreaOfInterest aoi,
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    return _getIndex(
+      indexType: SpectralIndexType.ndwi,
+      aoi: aoi,
+      from: from,
+      to: to,
+      evalscript: _ndwiEvalscript,
+      indexName: 'NDWI',
     );
   }
 
