@@ -1,8 +1,10 @@
 /*
-NDVI Models
+Spectral Index Models
   File location: ../lib/models/ndvi_models.dart
-  Date: 16 / 12 / 2026
+  Date: 17 / 12 / 2026
   
+  Comments: transformed into a common base for NDVI and NDMI
+
   Made by 'Kiki' 🌱
 */
 
@@ -10,9 +12,17 @@ import 'dart:typed_data';
 
 import 'geo_models.dart';
 
-class NdviRaster {
-  final Float32List values;
+enum SpectralIndexType {
+  ndvi,
+  ndmi,
+  nbr,
+  ndwi,
+}
 
+class SpectralIndexRaster {
+  final SpectralIndexType indexType;
+
+  final Float32List values;
   final Uint8List validPixels;
 
   final GeoBound bounds;
@@ -26,7 +36,8 @@ class NdviRaster {
 
   final DateTime? acquisitionDate;
 
-  const NdviRaster({
+  const SpectralIndexRaster({
+    required this.indexType,
     required this.values,
     required this.validPixels,
     required this.bounds,

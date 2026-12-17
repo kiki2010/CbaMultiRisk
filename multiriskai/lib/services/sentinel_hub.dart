@@ -1,8 +1,11 @@
+
 /*
 Sentinel Hub
   File location: ../lib/services/sentinel_hub.dart
-  Date: 16 / 12 / 2026
-  
+  Date: 17 / 12 / 2026
+
+  Comment: added NDMI
+
   Made by 'Kiki' 😝
 */
 
@@ -34,7 +37,8 @@ class SentinelHubService {
     _auth = SentinelHubAuth(client: _client);
   }
 
-  static const String _evalscript = '''
+  // NDVI: estado de la vegetación.
+  static const String _ndviEvalscript = '''
 //VERSION=3
 
 function setup() {
@@ -48,8 +52,6 @@ function setup() {
 }
 
 function evaluatePixel(sample) {
-  // Excluir píxeles sin datos, defectuosos,
-  // sombras de nubes, nubes y nieve.
   if (
     sample.dataMask === 0 ||
     sample.SCL === 0 ||
@@ -75,10 +77,83 @@ function evaluatePixel(sample) {
 }
 ''';
 
-  Future<NdviRaster> getNdvi({
+  // NDMI: humedad de la vegetación.
+  static const String _ndmiEvalscript = '''
+//VERSION=3
+
+function setup() {
+  return {
+    input: ["B08", "B11", "SCL", "dataMask"],
+    output: {
+      bands: 1,
+      sampleType: "FLOAT32"
+    }
+  };
+}
+
+function evaluatePixel(sample) {
+  if (
+    sample.dataMask === 0 ||
+    sample.SCL === 0 ||
+    sample.SCL === 1 ||
+    sample.SCL === 3 ||
+    sample.SCL === 8 ||
+    sample.SCL === 9 ||
+    sample.SCL === 10 ||
+    sample.SCL === 11
+  ) {
+    return [NaN];
+  }
+
+  var denominator = sample.B08 + sample.B11;
+
+  if (denominator === 0) {
+    return [NaN];
+  }
+
+  var ndmi = (sample.B08 - sample.B11) / denominator;
+
+  return [ndmi];
+}
+''';
+
+  Future<SpectralIndexRaster> getNdvi({
     required AreaOfInterest aoi,
     required DateTime from,
     required DateTime to,
+  }) async {
+    return _getIndex(
+      indexType: SpectralIndexType.ndvi,
+      aoi: aoi,
+      from: from,
+      to: to,
+      evalscript: _ndviEvalscript,
+      indexName: 'NDVI',
+    );
+  }
+
+  Future<SpectralIndexRaster> getNdmi({
+    required AreaOfInterest aoi,
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    return _getIndex(
+      indexType: SpectralIndexType.ndmi,
+      aoi: aoi,
+      from: from,
+      to: to,
+      evalscript: _ndmiEvalscript,
+      indexName: 'NDMI',
+    );
+  }
+
+  Future<SpectralIndexRaster> _getIndex({
+    required SpectralIndexType indexType,
+    required AreaOfInterest aoi,
+    required DateTime from,
+    required DateTime to,
+    required String evalscript,
+    required String indexName,
   }) async {
     if (from.isAfter(to)) {
       throw ArgumentError(
@@ -126,7 +201,7 @@ function evaluatePixel(sample) {
           },
         ],
       },
-      'evalscript': _evalscript,
+      'evalscript': evalscript,
     };
 
     final response = await _client.post(
@@ -141,7 +216,7 @@ function evaluatePixel(sample) {
 
     if (response.statusCode != 200) {
       throw Exception(
-        'Error al obtener NDVI: '
+        'Error al obtener $indexName: '
         '${response.statusCode} - '
         '${utf8.decode(response.bodyBytes, allowMalformed: true)}',
       );
@@ -150,6 +225,7 @@ function evaluatePixel(sample) {
     return _decoder.decode(
       bytes: response.bodyBytes,
       bounds: bounds,
+      indexType: indexType,
     );
   }
 

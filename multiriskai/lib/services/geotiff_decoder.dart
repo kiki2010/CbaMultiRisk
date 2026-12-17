@@ -1,7 +1,9 @@
 /*
 GeoTiff Decoder
   File location: ../lib/services/geotiff_decoder.dart
-  Date: 16 / 12 / 2026
+  Date: 17 / 12 / 2026
+
+  Comments: Addapted for NDVI & NDMI
   
   Made by 'Kiki' 🙊
 */
@@ -14,9 +16,10 @@ import '../models/geo_models.dart';
 import '../models/ndvi_models.dart';
 
 class GeoTiffDecoder {
-  NdviRaster decode({
+  SpectralIndexRaster decode({
     required Uint8List bytes,
     required GeoBound bounds,
+    required SpectralIndexType indexType,
   }) {
     final decoder = img.TiffDecoder();
     final image = decoder.decode(bytes);
@@ -66,10 +69,14 @@ class GeoTiffDecoder {
     }
 
     if (validCount == 0) {
-      throw Exception('El GeoTIFF no contiene píxeles NDVI válidos.');
+      throw Exception(
+        'El GeoTIFF no contiene píxeles '
+        '${indexType.name.toUpperCase()} válidos.',
+      );
     }
 
-    return NdviRaster(
+    return SpectralIndexRaster(
+      indexType: indexType,
       values: values,
       validPixels: validPixels,
       bounds: bounds,

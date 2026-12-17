@@ -1,7 +1,7 @@
 /*
 Map + Stations + Satellite Screen
   File location: ../lib/screens/stations_map_screen.dart
-  Date: 16 / 12 / 2026
+  Date: 17 / 12 / 2026
 
   Comments: Added buttons to hide and show data on the map.
   
@@ -51,11 +51,14 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   final _ndviImageRenderer = NdviImageRenderer();
 
   AreaOfInterest? _areaOfInterest;
-  NdviRaster? _ndviRaster;
-  Uint8List? _ndviImageBytes;
 
-  bool _isLoadingNdvi = false;
-  String? _ndviErrorMessage;
+  SpectralIndexRaster? _spectralRaster;
+  Uint8List? _spectralImageBytes;
+
+  bool _isLoadingIndex = false;
+  String? _indexErrorMessage;
+
+  SpectralIndexType _selectedIndex = SpectralIndexType.ndvi;
 
   static const _radiusOptionsKm = [5.0, 15.0, 25.0, 50.0];
   double _selectedRadiusKm = 5.0;
@@ -109,9 +112,9 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       _isLoading = true;
       _errorMessage = null;
       _locationIssue = null;
-      _ndviErrorMessage = null;
-      _ndviRaster = null;
-      _ndviImageBytes = null;
+      _indexErrorMessage = null;
+      _spectralRaster = null;
+      _spectralImageBytes = null;
     });
 
     try {
@@ -140,7 +143,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
       setState(() => _areaOfInterest = aoi);
 
-      await _loadNdvi(aoi);
+      await _loadSelectedIndex(aoi);
     } on LocationException catch (e) {
       if (!mounted) return;
 
@@ -174,32 +177,53 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     }
   }
 
-  Future<void> _loadNdvi(AreaOfInterest aoi) async {
+  Future<void> _loadSelectedIndex(AreaOfInterest aoi) async {
     setState(() {
-      _isLoadingNdvi = true;
-      _ndviErrorMessage = null;
+      _isLoadingIndex = true;
+      _indexErrorMessage = null;
     });
 
     try {
       final now = DateTime.now().toUtc();
+      final from = now.subtract(const Duration(days: 30));
 
-      final raster = await _sentinelHubService.getNdvi(
-        aoi: aoi,
-        from: now.subtract(const Duration(days: 30)),
-        to: now,
-      );
+      final SpectralIndexRaster raster;
+
+      switch (_selectedIndex) {
+        case SpectralIndexType.ndvi:
+          raster = await _sentinelHubService.getNdvi(
+            aoi: aoi,
+            from: from,
+            to: now,
+          );
+          break;
+
+        case SpectralIndexType.ndmi:
+          raster = await _sentinelHubService.getNdmi(
+            aoi: aoi,
+            from: from,
+            to: now,
+          );
+          break;
+
+        default:
+          throw UnsupportedError(
+            'El índice ${_selectedIndex.name.toUpperCase()} '
+            'todavía no está implementado.',
+          );
+      }
 
       final imageBytes = _ndviImageRenderer.render(raster);
 
       if (!mounted) return;
 
       setState(() {
-        _ndviRaster = raster;
-        _ndviImageBytes = imageBytes;
+        _spectralRaster = raster;
+        _spectralImageBytes = imageBytes;
       });
 
       debugPrint(
-        '[NDVI] Raster recibido: '
+        '[${_selectedIndex.name.toUpperCase()}] Raster recibido: '
         '${raster.width}x${raster.height} | '
         'Mínimo: ${raster.minimum} | '
         'Máximo: ${raster.maximum} | '
@@ -209,13 +233,15 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       if (!mounted) return;
 
       setState(() {
-        _ndviErrorMessage = e.toString();
+        _indexErrorMessage = e.toString();
       });
 
-      debugPrint('[NDVI] Error: $e');
+      debugPrint('[SpectralIndex] Error: $e');
     } finally {
       if (mounted) {
-        setState(() => _isLoadingNdvi = false);
+        setState(() {
+          _isLoadingIndex = false;
+        });
       }
     }
   }
@@ -271,7 +297,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
         title: const Text('MultiRiskᴬᴵ — Mapa de estaciones'),
         actions: [
           IconButton(
-            onPressed: _isLoading || _isLoadingNdvi
+            onPressed: _isLoading || _isLoadingIndex
                 ? null
                 : _loadLocationAndStations,
             icon: const Icon(Icons.refresh),
@@ -282,24 +308,30 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       body: Column(
         children: [
           _buildRadiusBar(),
-          Expanded(child: _buildContent()),
+          _buildIndexSelector(),
+          Expanded(
+            child: _buildContent(),
+          ),
         ],
       ),
       floatingActionButton: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          FloatingActionButton.small(
-            heroTag: 'toggleNdvi',
-            onPressed: _ndviRaster == null
-              ? null
-              : () {
-                setState(() {
-                  _showNdvi = !_showNdvi;
-                });
-              },
-            tooltip: _showNdvi ? 'Ocultar NDVI' : 'Mostrar NDVI',
+          FloatingActionButton(
+            heroTag: 'toggleSpectralIndex',
+            mini: true,
+            onPressed: _spectralRaster == null
+                ? null
+                : () {
+                    setState(() {
+                      _showNdvi = !_showNdvi;
+                    });
+                  },
+            tooltip: _showNdvi
+                ? 'Ocultar ${_selectedIndex.name.toUpperCase()}'
+                : 'Mostrar ${_selectedIndex.name.toUpperCase()}',
             child: Icon(
-              _showNdvi ? Icons.layers_clear : Icons.layers,
+              _showNdvi ? Icons.layers : Icons.layers_outlined,
             ),
           ),
 
@@ -384,6 +416,51 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     );
   }
 
+  Widget _buildIndexSelector() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 8
+      ),
+      child: SegmentedButton<SpectralIndexType>(
+        segments: const [
+          ButtonSegment<SpectralIndexType>(
+            value: SpectralIndexType.ndvi,
+            label: Text('NDVI'),
+            icon: Icon(Icons.eco),
+          ),
+
+          ButtonSegment<SpectralIndexType>(
+            value: SpectralIndexType.ndmi,
+            label: Text('NDMI'),
+            icon: Icon(Icons.water_drop)
+          ),
+        ],
+        selected: {_selectedIndex},
+        onSelectionChanged: (selection) {
+          final index = selection.first;
+
+          if (index == _selectedIndex || _isLoadingIndex) {
+            return;
+          }
+
+          setState(() {
+            _selectedIndex = index;
+            _spectralRaster = null;
+            _spectralImageBytes = null;
+            _indexErrorMessage = null;
+          });
+
+          final aoi = _areaOfInterest;
+
+          if (aoi != null) {
+            _loadSelectedIndex(aoi);
+          }
+        },
+      ),
+    );
+  }
+
   Widget _buildContent() {
     if (_isLoading && _userLocation == null) {
       return const Center(
@@ -433,20 +510,20 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             ),
 
             if (_showNdvi &&
-              _ndviRaster != null &&
-              _ndviImageBytes != null)
+              _spectralRaster != null &&
+              _spectralImageBytes != null)
             OverlayImageLayer(
               overlayImages: [
                 OverlayImage(
-                  imageProvider: MemoryImage(_ndviImageBytes!),
+                  imageProvider: MemoryImage(_spectralImageBytes!),
                   bounds: LatLngBounds(
                     LatLng(
-                      _ndviRaster!.bounds.south,
-                      _ndviRaster!.bounds.west,
+                      _spectralRaster!.bounds.south,
+                      _spectralRaster!.bounds.west,
                     ),
                     LatLng(
-                      _ndviRaster!.bounds.north,
-                      _ndviRaster!.bounds.east,
+                      _spectralRaster!.bounds.north,
+                      _spectralRaster!.bounds.east,
                     ),
                   ),
                   opacity: 0.90,
@@ -514,7 +591,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
           ],
         ),
 
-        if (_isLoading || _isLoadingNdvi)
+        if (_isLoading || _isLoadingIndex)
           const Positioned(
             top: 0,
             left: 0,
@@ -522,7 +599,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             child: LinearProgressIndicator(),
           ),
 
-        if (_isLoadingNdvi)
+        if (_isLoadingIndex)
           const Positioned(
             top: 12,
             right: 12,
@@ -537,7 +614,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               label: Text('Cargando NDVI'),
             ),
           )
-        else if (_ndviRaster != null && _showNdvi)
+        else if (_spectralRaster != null && _showNdvi)
           const Positioned(
             top: 12,
             right: 12,
@@ -550,7 +627,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             ),
           ),
 
-        if (_ndviErrorMessage != null)
+        if (_indexErrorMessage != null)
           Positioned(
             left: 12,
             right: 12,
@@ -560,7 +637,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Text(
-                  'Error al obtener NDVI:\n$_ndviErrorMessage',
+                  'Error al obtener NDVI:\n$_indexErrorMessage',
                   style: TextStyle(
                     color: Theme.of(context)
                         .colorScheme
