@@ -3,7 +3,7 @@ Map + Stations + Satellite Screen
   File location: ../lib/screens/stations_map_screen.dart
   Date: 17 / 12 / 2026
 
-  Comments: Added buttons to hide and show data on the map.
+  Comments: Added NDWI.
   
   Made by 'Kiki' 💻
 */
