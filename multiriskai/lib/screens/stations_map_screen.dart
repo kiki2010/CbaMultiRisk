@@ -2,6 +2,8 @@
 Map + Stations + Satellite Screen
   File location: ../lib/screens/stations_map_screen.dart
   Date: 16 / 12 / 2026
+
+  Comments: Added buttons to hide and show data on the map.
   
   Made by 'Kiki' 💻
 */
@@ -77,6 +79,9 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
   String? _errorMessage;
   LocationIssue? _locationIssue;
+
+  bool _showCircles = true;
+  bool _showNdvi = true;
 
   @override
   void initState() {
@@ -280,21 +285,61 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
           Expanded(child: _buildContent()),
         ],
       ),
-      floatingActionButton: _userLocation == null
-          ? null
-          : FloatingActionButton(
+      floatingActionButton: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FloatingActionButton.small(
+            heroTag: 'toggleNdvi',
+            onPressed: _ndviRaster == null
+              ? null
+              : () {
+                setState(() {
+                  _showNdvi = !_showNdvi;
+                });
+              },
+            tooltip: _showNdvi ? 'Ocultar NDVI' : 'Mostrar NDVI',
+            child: Icon(
+              _showNdvi ? Icons.layers_clear : Icons.layers,
+            ),
+          ),
+
+          const SizedBox(height: 12,),
+
+          FloatingActionButton.small(
+            heroTag: 'toggleCircles',
+            onPressed: () {
+              setState(() {
+                _showCircles = !_showCircles;
+              });
+            },
+            tooltip: _showCircles
+              ? 'Ocultar círculos'
+              : 'Mostrar Círculos',
+            child: Icon(
+              _showCircles
+                ? Icons.visibility_off
+                : Icons.visibility,
+            ),
+          ),
+
+          const SizedBox(height: 12,),
+          if (_userLocation != null)
+            FloatingActionButton(
+              heroTag: 'mylocation',
               onPressed: () {
                 _mapController.move(
                   LatLng(
                     _userLocation!.latitude,
                     _userLocation!.longitude,
                   ),
-                  11.5,
+                  11.5
                 );
               },
               tooltip: 'Centrar en mi ubicación',
               child: const Icon(Icons.my_location),
             ),
+        ],
+      ),
     );
   }
 
@@ -387,9 +432,9 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               userAgentPackageName: 'com.example.multiriskai',
             ),
 
-            if (_ndviRaster != null &&
-              _ndviImageBytes != null &&
-              _areaOfInterest != null)
+            if (_showNdvi &&
+              _ndviRaster != null &&
+              _ndviImageBytes != null)
             OverlayImageLayer(
               overlayImages: [
                 OverlayImage(
@@ -404,58 +449,39 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                       _ndviRaster!.bounds.east,
                     ),
                   ),
-                  opacity: 0.70,
+                  opacity: 0.90,
                   gaplessPlayback: true,
                 ),
               ],
             ),
 
-            if (_ndviRaster != null && _ndviImageBytes != null)
-              OverlayImageLayer(
-                overlayImages: [
-                  OverlayImage(
-                    imageProvider: MemoryImage(_ndviImageBytes!),
-                    bounds: LatLngBounds(
-                      LatLng(
-                        _ndviRaster!.bounds.south,
-                        _ndviRaster!.bounds.west,
-                      ),
-                      LatLng(
-                        _ndviRaster!.bounds.north,
-                        _ndviRaster!.bounds.east,
-                      ),
-                    ),
-                    opacity: 0.70,
-                    gaplessPlayback: true,
+            if (_showCircles)
+              CircleLayer(
+                circles: [
+                  CircleMarker(
+                    point: userPoint,
+                    radius: _selectedRadiusKm * 1000,
+                    useRadiusInMeter: true,
+                    color: Colors.teal.withAlpha(30),
+                    borderColor: Colors.teal,
+                    borderStrokeWidth: 2,
                   ),
                 ],
               ),
-
-            CircleLayer(
-              circles: [
-                CircleMarker(
-                  point: userPoint,
-                  radius: _selectedRadiusKm * 1000,
-                  useRadiusInMeter: true,
-                  color: Colors.teal.withAlpha(30),
-                  borderColor: Colors.teal,
-                  borderStrokeWidth: 2,
-                ),
-              ],
-            ),
-
-            CircleLayer(
-              circles: [
-                for (var i = 0; i < selectedStations.length; i++)
-                  _buildCoverageCircle(
-                    selectedStations[i],
-                    isNearest: identical(
+            
+            if (_showCircles)
+              CircleLayer(
+                circles: [
+                  for (var i = 0; i < selectedStations.length; i++)
+                    _buildCoverageCircle(
                       selectedStations[i],
-                      _nearestStation,
+                      isNearest: identical(
+                        selectedStations[i],
+                        _nearestStation,
+                      ),
                     ),
-                  ),
-              ],
-            ),
+                ],
+              ),
 
             MarkerLayer(
               markers: [
@@ -511,7 +537,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               label: Text('Cargando NDVI'),
             ),
           )
-        else if (_ndviRaster != null)
+        else if (_ndviRaster != null && _showNdvi)
           const Positioned(
             top: 12,
             right: 12,
