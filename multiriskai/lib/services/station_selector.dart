@@ -1,46 +1,37 @@
 /*
-STATION SELECTOR
-  file location: ../lib/services/station_selector.dart
+Station Selector
+  File location: ../lib/services/station_selector.dart
+  Date: 18 / 12 / 2026
 
-  18 / 12 / 2026
-
-  made by Kiki :D
+  Made by 'Kiki' :D
 */
 
 import '../models/station_models.dart';
 
 class StationSelector {
-  static const Duration maxUpdateAge = Duration(minutes: 30);
-
   const StationSelector();
 
   NearbyStation? selectFreshest({
     required List<NearbyStation> stations,
-    DateTime? nowUtc,
   }) {
     if (stations.isEmpty) return null;
 
-    final now = (nowUtc ?? DateTime.now()).toUtc();
+    final sortedStations = [...stations];
 
-    final freshStations = stations.where((nearby) {
-      final lastUpdate = nearby.station.lastUpdateUtc;
+    sortedStations.sort((a, b) {
+      final aUpdate = a.station.lastUpdateUtc;
+      final bUpdate = b.station.lastUpdateUtc;
 
-      if (lastUpdate == null) return false;
+      if (aUpdate == null && bUpdate == null) {
+        return a.distanceKm.compareTo(b.distanceKm);
+      }
 
-      final updateUtc = lastUpdate.toUtc();
+      if (aUpdate == null) return 1;
+      if (bUpdate == null) return -1;
 
-      if (updateUtc.isAfter(now)) return false;
-
-      return now.difference(updateUtc) <= maxUpdateAge;
-    }).toList();
-
-    if (freshStations.isEmpty) return null;
-
-    freshStations.sort((a, b) {
-      return b.station.lastUpdateUtc!
-        .compareTo(a.station.lastUpdateUtc!);
+      return bUpdate.compareTo(aUpdate);
     });
 
-    return freshStations.first;
+    return sortedStations.first;
   }
 }

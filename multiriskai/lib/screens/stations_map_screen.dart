@@ -17,6 +17,7 @@ import 'package:latlong2/latlong.dart';
 import '../models/station_models.dart';
 import '../models/geo_models.dart';
 import '../models/ndvi_models.dart';
+import '../models/weather_observation.dart';
 
 import '../services/location_service.dart';
 import '../services/station_service.dart';
@@ -24,6 +25,7 @@ import '../services/aoi_service.dart';
 import '../services/sentinel_hub.dart';
 import '../services/ndvi_image_render.dart';
 import '../services/secret_redactor.dart';
+import '../services/station_selector.dart';
 
 class StationsMapScreen extends StatefulWidget {
   final String apiKey;
@@ -44,6 +46,11 @@ class StationsMapScreen extends StatefulWidget {
 class _StationsMapScreenState extends State<StationsMapScreen> {
   final _locationService = LocationService();
   final _mapController = MapController();
+
+  final _stationSelector = const StationSelector();
+  NearbyStation? _selectedWeatherStation;
+
+  WeatherObservations? _weatherObservations;
 
   late final StationService _stationService;
   late final SentinelHubService _sentinelHubService;
@@ -116,6 +123,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       _indexErrorMessage = null;
       _spectralRaster = null;
       _spectralImageBytes = null;
+      _selectedWeatherStation = null;
     });
 
     try {
@@ -135,6 +143,51 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       setState(() => _allStations = nearby);
 
       final selectedStations = _selectedStations;
+
+      final freshestStation = _stationSelector.selectFreshest(
+        stations: selectedStations,
+      );
+
+      WeatherObservations? observation;
+
+      if (freshestStation != null) {
+        try {
+          observation = await _stationService.fetchCurrentObservations(
+            station: freshestStation,
+          );
+
+          if (observation != null) {
+            debugPrint('[Weather] Observación recibida correctamente.');
+            debugPrint('[Weather] Fecha UTC: ${observation.observedAtUtc}');
+            debugPrint('[Weather] Temperatura: ${observation.temperatureCelsius} °C');
+            debugPrint('[Weather] Humedad: ${observation.humidityPercent} %');
+            debugPrint('[Weather] Viento: ${observation.windSpeedMetersPerSecond} m/s');
+            debugPrint('[Weather] Dirección: ${observation.windDirectionDegrees}°');
+          } else {
+            debugPrint('[Weather] La estación no devolvió observaciones.');
+          }
+        } catch (e) {
+          debugPrint('[Weather] Error consultando observaciones: $e');
+        }
+      }
+
+      setState(() {
+        _selectedWeatherStation = freshestStation;
+        _weatherObservations = observation;
+      });
+
+      if (freshestStation != null) {
+        debugPrint(
+          '[Weather] Estación seleccionada: '
+          '${freshestStation.station.name} '
+          '(ID: ${freshestStation.station.id})',
+        );
+      } else {
+        debugPrint(
+          '[Weather] Ninguna de las dos estaciones tiene '
+          'una actualización válida dentro de los últimos 30 minutos.',
+        );
+      }
 
       final aoi = _aoiService.build(
         userLat: location.latitude,

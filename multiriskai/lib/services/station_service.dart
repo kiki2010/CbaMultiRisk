@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/station_models.dart';
+import '../models/weather_observation.dart';
 
 import 'secret_redactor.dart';
 
@@ -145,6 +146,100 @@ class StationService {
       );
     }
   }
+
+  Future<WeatherObservations?> fetchCurrentObservations({
+    required NearbyStation station,
+  }) async {
+    if (apiKey.trim().isEmpty) {
+      throw const StationException('falta configurar api key');
+    }
+
+    final uri = Uri.https(
+      _host,
+      '/v2/pws/observations/current',
+      {
+        'stationId': station.station.id,
+        'format': 'json',
+        'units': 'm',
+        'numericPrecision': 'decimal',
+        'apiKey': apiKey,
+      },
+    );
+
+    final response = await _safeGet(uri);
+
+    if (response.statusCode == 204 || response.statusCode == 404) {
+      return null;
+    }
+
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw StationException(
+        'Weather Underground rechazó la API key.',
+        response.body,
+      );
+    }
+
+    if (response.statusCode != 200) {
+      throw StationException(
+        'ERROR AL CONSULSAR OBSERVACIOENS',
+        response.body,
+      );
+    }
+
+    try {
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+
+      final observations =
+        decoded['observations'] as List<dynamic>? ?? const [];
+
+      if (observations.isEmpty) return null;
+
+      final item = observations.first as Map<String, dynamic>;
+
+      final rawTime = item['obsTimeUtc'];
+
+      if (rawTime is! String || rawTime.trim().isEmpty) {
+        return null;
+      }
+
+      final observedAt = DateTime.tryParse(rawTime)?.toUtc();
+
+      if (observedAt == null) return null;
+
+      final metric = item['metric'] as Map<String, dynamic>? ?? {};
+
+      final windSpeed = _toDouble(metric['windSpeed']);
+      final windGust = _toDouble(metric['windGust']);
+
+      return WeatherObservations(
+        provider: WeatherProvider.weatherUnderground,
+        observedAtUtc: observedAt,
+        latitude: _toDouble(item['lat']) ?? station.station.latitude,
+        longitude: _toDouble(item['lon']) ?? station.station.longitude,
+        temperatureCelsius: _toDouble(metric['temp']),
+        humidityPercent: _toDouble(item['humidity']),
+        windSpeedMetersPerSecond:
+            windSpeed == null ? null : windSpeed / 3.6,
+        windDirectionDegrees: _toDouble(item['winddir']),
+        windGustMetersPerSecond:
+            windGust == null ? null : windGust / 3.6,
+        precipitationRateMmPerHour: _toDouble(metric['precipRate']),
+        precipitationTotalMm: _toDouble(metric['precipTotal']),
+        pressureHpa: _toDouble(metric['pressure']),
+      );
+    } on FormatException catch (e) {
+      throw StationException(
+        'La respuesta de observaciones tuvo un formato inesperado.',
+        e.toString(),
+      );
+    } on TypeError catch (e) {
+      throw StationException(
+        'No se pudieron interpretar los datos meteorológicos.',
+        e.toString(),
+      );
+    }
+  }
+  
 
   Future<http.Response> _safeGet(Uri uri) async {
     try {
