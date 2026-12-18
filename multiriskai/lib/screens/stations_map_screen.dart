@@ -23,6 +23,7 @@ import '../services/station_service.dart';
 import '../services/aoi_service.dart';
 import '../services/sentinel_hub.dart';
 import '../services/ndvi_image_render.dart';
+import '../services/secret_redactor.dart';
 
 class StationsMapScreen extends StatefulWidget {
   final String apiKey;
@@ -133,10 +134,12 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
       setState(() => _allStations = nearby);
 
+      final selectedStations = _selectedStations;
+
       final aoi = _aoiService.build(
         userLat: location.latitude,
         userLon: location.longitude,
-        stations: nearby.take(2).toList(),
+        stations: selectedStations,
       );
 
       if (!mounted) return;
@@ -167,7 +170,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       if (!mounted) return;
 
       setState(() {
-        _errorMessage = 'Error inesperado: $e';
+        _errorMessage = 'Error inesperado: ${redactSecrets(e.toString())}';
         _allStations = const [];
       });
     } finally {
@@ -285,10 +288,10 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                 Text('Fuente: ${s.source}'),
                 if (s.qcStatus != null)
                   Text('Estado QC: ${s.qcStatus}'),
-                if (s.observedAtUtc != null)
+                if (s.lastUpdateUtc != null)
                   Text(
                     'Última actualización (UTC): '
-                    '${s.observedAtUtc!.toIso8601String()}',
+                    '${s.lastUpdateUtc!.toIso8601String()}',
                   ),
               ],
             ),

@@ -13,7 +13,7 @@ class WeatherStation {
   final double longitude;
   final String source;
   final int? qcStatus;
-  final DateTime? observedAtUtc;
+  final DateTime? lastUpdateUtc;
   final DateTime fetchedAtUtc;
 
   const WeatherStation({
@@ -23,7 +23,7 @@ class WeatherStation {
     required this.longitude,
     required this.source,
     required this.fetchedAtUtc,
-    this.observedAtUtc,
+    this.lastUpdateUtc,
     this.qcStatus,
   });
 }

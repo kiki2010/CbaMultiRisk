@@ -1,7 +1,7 @@
 /*
 Get Stations Data!!!!! (I❤️PWS)
   File location: ../lib/services/station_service.dart
-  Date: 16 / 12 / 2026
+  Date: 18 / 12 / 2026
   
   Made by 'Kiki' 
   #1 Weather Stations Fan
@@ -16,6 +16,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/station_models.dart';
+
+import 'secret_redactor.dart';
 
 class StationException implements Exception {
   final String message;
@@ -125,7 +127,7 @@ class StationService {
               longitude: stationLon,
               source: _sourceLabel,
               qcStatus: _toInt(_listItem(qcList, i)),
-              observedAtUtc: epochSec != null
+              lastUpdateUtc: epochSec != null
                   ? DateTime.fromMillisecondsSinceEpoch(epochSec * 1000, isUtc: true)
                   : null,
               fetchedAtUtc: nowUtc,
@@ -154,12 +156,12 @@ class StationService {
     } on SocketException catch (e) {
       throw StationException(
         'Sin conexión a internet. Verificá tu red y volvé a intentar.',
-        e.toString(),
+        redactSecrets(e.toString()),
       );
     } on http.ClientException catch (e) {
       throw StationException(
         'No se pudo completar la conexión con Weather Underground.',
-        e.toString(),
+        redactSecrets(e.toString()),
       );
     }
   }
