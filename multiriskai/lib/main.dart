@@ -10,12 +10,16 @@ Main File 🫩✌️
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
+import 'config/open_topography_config.dart';
+
 import 'screens/stations_map_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await dotenv.load(fileName: '.env');
+
+  debugPrint('[OpenTopography] Key configurada: ${OpenTopographyConfig.hasApiKey}');
 
   final clientId = dotenv.env['SENTINEL_CLIENT_ID'];
   final clientSecret = dotenv.env['SENTINEL_CLIENT_SECRET'];
