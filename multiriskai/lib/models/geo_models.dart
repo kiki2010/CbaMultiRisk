@@ -1,7 +1,8 @@
+
 /*
 Geo Models
   File location: ../lib/models/geo_models.dart
-  Date: 16 / 12 / 2026
+  Date: 21 / 12 / 2026
   
   Made by 'Kiki' 🫪
 */
@@ -10,7 +11,7 @@ import 'station_models.dart';
 import 'package:latlong2/latlong.dart';
 
 class CoverageCircle {
-  static const double defaultStationRadiusKm = 3.0; //Radio de cobertura promedio de una estación, varia entre 1 a 5 km según la región y tipo de terreno
+  static const double defaultStationRadiusKm = 3.0;
 
   final double latitude;
   final double longitude;
@@ -24,12 +25,12 @@ class CoverageCircle {
 
   factory CoverageCircle.fromStation(
     WeatherStation station, {
-      double radiusKm = defaultStationRadiusKm,
+    double radiusKm = defaultStationRadiusKm,
   }) {
     return CoverageCircle(
       latitude: station.latitude,
       longitude: station.longitude,
-      radiusKm: radiusKm
+      radiusKm: radiusKm,
     );
   }
 
@@ -43,12 +44,19 @@ class GeoBound {
   final double east;
 
   const GeoBound({
-    required this.south, required this.north, required this.east, required this.west,
+    required this.south,
+    required this.north,
+    required this.east,
+    required this.west,
   });
 
   factory GeoBound.fromPoints(Iterable<LatLng> points) {
     final list = points.toList();
-    assert(list.isNotEmpty, 'GeoBound.fromPoits requiere un punto por lo menos');
+
+    assert(
+      list.isNotEmpty,
+      'GeoBound.fromPoints requiere al menos un punto',
+    );
 
     var south = list.first.latitude;
     var north = list.first.latitude;
@@ -62,7 +70,12 @@ class GeoBound {
       if (p.longitude > east) east = p.longitude;
     }
 
-    return GeoBound(south: south, north: north, east: east, west: west);
+    return GeoBound(
+      south: south,
+      north: north,
+      east: east,
+      west: west,
+    );
   }
 
   double get centerLatitude => (south + north) / 2;
@@ -73,9 +86,7 @@ class GeoBound {
 
 enum AoiKind {
   twoStations,
-
   singleStation,
-
   userOnly,
 }
 
@@ -84,7 +95,6 @@ class AreaOfInterest {
   final LatLng userPoint;
 
   final List<NearbyStation> stations;
-
   final List<LatLng> ring;
 
   final GeoBound bounds;
