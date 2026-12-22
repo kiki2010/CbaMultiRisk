@@ -7,10 +7,8 @@ Satellite Persistent Cache Store (GeoTIFF + versioned PNGs + manifest.json)
 
   Made by 'Kiki' 💾
 */
-
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';

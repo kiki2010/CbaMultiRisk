@@ -70,7 +70,6 @@ class OpenTopographyService {
       'API_Key': ApiConfig.openTopographyApiKey,
     });
     
-    print('[OpenTopography] ${redactSecrets(uri.toString())}');
     final http.Response response;
     try {
       response = await _client.get(uri).timeout(_timeout);

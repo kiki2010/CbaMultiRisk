@@ -5,9 +5,6 @@ GeoTiff Decoder (Multi-band + Temporal Composite)
 
   Made by 'Kiki' 🙊
 */
-
-import 'dart:typed_data';
-
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 

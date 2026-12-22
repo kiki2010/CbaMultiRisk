@@ -23,7 +23,5 @@ void main() {
     final file = File('build/anadem_test.tif');
     await file.create(recursive: true);
     await file.writeAsBytes(result.bytes);
-
-    print('Descargados ${result.bytes.length} bytes en ${file.path}');
   });
 }
