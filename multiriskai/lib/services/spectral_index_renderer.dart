@@ -1,10 +1,8 @@
 /*
 Spectral Index image render
   File location: ../lib/services/ndvi_image_render.dart
-  Date: 17 / 12 / 2026
-
-  Comment: Addapted for NDMI
-
+  Date: 22 / 12 / 2026
+  Comment: Palettes moved to static const + paletteVersion for PNG cache.
   Made by 'Kiki' 📸
 */
 
@@ -14,7 +12,40 @@ import 'package:image/image.dart' as img;
 
 import '../models/ndvi_models.dart';
 
+typedef _ColorStop = (double, (int, int, int));
+
 class NdviImageRenderer {
+  static const int paletteVersion = 1;
+
+  // NDVI: actividad de la vegetación.
+  static const List<_ColorStop> _ndviStops = [
+    (-1.0, (120, 55, 30)),
+    (0.0, (210, 180, 90)),
+    (0.3, (220, 230, 120)),
+    (0.6, (100, 180, 75)),
+    (1.0, (20, 100, 40)),
+  ];
+
+  // NDMI: humedad de la vegetación.
+  static const List<_ColorStop> _ndmiStops = [
+    (-1.0, (130, 65, 35)),
+    (-0.3, (190, 120, 65)),
+    (0.0, (225, 210, 120)),
+    (0.3, (100, 180, 210)),
+    (0.6, (35, 115, 190)),
+    (1.0, (15, 55, 130)),
+  ];
+
+  // NDWI: detección de superficie de agua.
+  static const List<_ColorStop> _ndwiStops = [
+    (-1.0, (145, 75, 45)),
+    (-0.3, (205, 145, 85)),
+    (0.0, (225, 220, 175)),
+    (0.2, (125, 195, 215)),
+    (0.5, (40, 135, 195)),
+    (1.0, (10, 55, 145)),
+  ];
+
   Uint8List render(SpectralIndexRaster raster) {
     final output = img.Image(
       width: raster.width,
@@ -22,81 +53,40 @@ class NdviImageRenderer {
       numChannels: 4,
     );
 
-    for (int y = 0; y < raster.height; y++) {
-      for (int x = 0; x < raster.width; x++) {
-        final index = y * raster.width + x;
+    final stops = _stopsFor(raster.indexType);
+    final width = raster.width;
+    final height = raster.height;
+
+    for (int y = 0; y < height; y++) {
+      final rowOffset = y * width;
+      for (int x = 0; x < width; x++) {
+        final index = rowOffset + x;
 
         if (raster.validPixels[index] == 0) {
           output.setPixelRgba(x, y, 0, 0, 0, 0);
           continue;
         }
 
-        final value = raster.values[index];
-
-        final color = switch (raster.indexType) {
-          SpectralIndexType.ndvi => _colorForNdvi(value),
-          SpectralIndexType.ndmi => _colorForNdmi(value),
-          SpectralIndexType.nbr => _colorForNdmi(value),
-          SpectralIndexType.ndwi => _colorForNdwi(value),
-        };
-
-        output.setPixelRgba(
-          x,
-          y,
-          color.$1,
-          color.$2,
-          color.$3,
-          190,
-        );
+        final color = _interpolateStops(raster.values[index], stops);
+        output.setPixelRgba(x, y, color.$1, color.$2, color.$3, 190);
       }
     }
 
     return Uint8List.fromList(img.encodePng(output));
   }
 
-  // NDVI: actividad de la vegetación.
-  (int, int, int) _colorForNdvi(double value) {
-    final stops = [
-      (-1.0, (120, 55, 30)),
-      (0.0, (210, 180, 90)),
-      (0.3, (220, 230, 120)),
-      (0.6, (100, 180, 75)),
-      (1.0, (20, 100, 40)),
-    ];
-
-    return _interpolateStops(value, stops);
-  }
-
-  // NDMI: humedad de la vegetación.
-  (int, int, int) _colorForNdmi(double value) {
-    final stops = [
-      (-1.0, (130, 65, 35)),
-      (-0.3, (190, 120, 65)),
-      (0.0, (225, 210, 120)),
-      (0.3, (100, 180, 210)),
-      (0.6, (35, 115, 190)),
-      (1.0, (15, 55, 130)),
-    ];
-
-    return _interpolateStops(value, stops);
-  }
-
-  // NDWI: detección de agua
-  (int, int, int) _colorForNdwi(double value) {
-    final stops = [
-      (-1.0, (145, 75, 45)),
-      (-0.3, (205, 145, 85)),
-      (0.0, (225, 220, 175)),
-      (0.2, (125, 195, 215)),
-      (0.5, (40, 135, 195)),
-      (1.0, (10, 55, 145)),
-    ];
-    return _interpolateStops(value, stops);
+  List<_ColorStop> _stopsFor(SpectralIndexType indexType) {
+    return switch (indexType) {
+      SpectralIndexType.ndvi => _ndviStops,
+      SpectralIndexType.ndmi => _ndmiStops,
+      SpectralIndexType.nbr => _ndmiStops,
+      SpectralIndexType.ndwi => _ndwiStops,
+    };
   }
 
   (int, int, int) _interpolateStops(
     double value,
-    List<(double, (int, int, int))> stops,
+    List<_ColorStop> stops,
   ) {
     final normalized = value.clamp(-1.0, 1.0);
 
@@ -105,8 +95,7 @@ class NdviImageRenderer {
       final upper = stops[i + 1];
 
       if (normalized >= lower.$1 && normalized <= upper.$1) {
-        final t = (normalized - lower.$1) /
-            (upper.$1 - lower.$1);
+        final t = (normalized - lower.$1) / (upper.$1 - lower.$1);
 
         final red = _interpolate(lower.$2.$1, upper.$2.$1, t);
         final green = _interpolate(lower.$2.$2, upper.$2.$2, t);
