@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
-import '../config/open_topography_config.dart';
+import '../config/api_config.dart';
 import '../models/geo_models.dart';
 import 'secret_redactor.dart';
 
@@ -50,7 +50,7 @@ class OpenTopographyService {
     required GeoBound bounds,
     TerrainDataSet dataSet = TerrainDataSet.anadem,
   }) async {
-    if (!OpenTopographyConfig.hasApiKey) {
+    if (!ApiConfig.hasOpenTopographyApiKey) {
       throw const OpenTopographyException(
         'Falta OPENTOPOGRAPHY_API_KEY en .env'
       );
@@ -67,7 +67,7 @@ class OpenTopographyService {
       'west' : '${bounds.west}' ,
       'east' : '${bounds.east}' ,
       'outputFormat': 'GTiff',
-      'API_Key': OpenTopographyConfig.apiKey,
+      'API_Key': ApiConfig.openTopographyApiKey,
     });
     
     print('[OpenTopography] ${redactSecrets(uri.toString())}');
@@ -85,7 +85,7 @@ class OpenTopographyService {
     if (response.statusCode != 200) {
       final body = redactSecrets(
         utf8.decode(response.bodyBytes, allowMalformed: true),
-      ).replaceAll(OpenTopographyConfig.apiKey, '***');
+      ).replaceAll(ApiConfig.openTopographyApiKey, '***');
 
       throw OpenTopographyException(
         'OpenTopography respondió HTTP ${response.statusCode}: $body',

@@ -1,10 +1,10 @@
 /*
 Map + Stations + Satellite Screen
   File location: ../lib/screens/stations_map_screen.dart
-  Date: 17 / 12 / 2026
+  Date: 22 / 12 / 2026
 
-  Comments: Added NDWI.
-  
+  Comments: Multi-band Sentinel Hub + Persistent GeoTIFF/PNG cache + Weather TTL.
+
   Made by 'Kiki' 💻
 */
 
@@ -14,18 +14,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
-import '../models/station_models.dart';
 import '../models/geo_models.dart';
 import '../models/ndvi_models.dart';
+import '../models/station_models.dart';
 import '../models/weather_observation.dart';
-
-import '../services/location_service.dart';
-import '../services/station_service.dart';
 import '../services/aoi_service.dart';
+import '../services/geotiff_decoder.dart';
+import '../services/location_service.dart';
+import '../services/satellite_cache_store.dart';
+import '../services/secret_redactor.dart';
 import '../services/sentinel_hub.dart';
 import '../services/spectral_index_renderer.dart';
-import '../services/secret_redactor.dart';
-import '../services/station_selector.dart';
+import '../services/station_service.dart';
 
 class StationsMapScreen extends StatefulWidget {
   final String apiKey;
@@ -44,24 +44,27 @@ class StationsMapScreen extends StatefulWidget {
 }
 
 class _StationsMapScreenState extends State<StationsMapScreen> {
+  static const int _rasterSize = 256;
+  static const double _minValidAoiFraction = 0.25;
+
   final _locationService = LocationService();
   final _mapController = MapController();
-
-  final _stationSelector = const StationSelector();
-  NearbyStation? _selectedWeatherStation;
-
-  WeatherObservations? _weatherObservations;
+  final _aoiService = const AoiService();
+  final _geoTiffDecoder = GeoTiffDecoder();
+  final _indexRenderer = NdviImageRenderer();
+  final _satelliteCache = SatelliteCacheStore();
 
   late final StationService _stationService;
   late final SentinelHubService _sentinelHubService;
 
-  final _aoiService = const AoiService();
-  final _ndviImageRenderer = NdviImageRenderer();
-
+  NearbyStation? _selectedWeatherStation;
+  WeatherObservations? _weatherObservations;
   AreaOfInterest? _areaOfInterest;
 
-  SpectralIndexRaster? _spectralRaster;
-  Uint8List? _spectralImageBytes;
+  String? _activeCacheKey;
+  DateTime? _activeAcquisitionDate;
+  GeoBound? _activeBounds;
+  final Map<SpectralIndexType, MemoryImage> _memoryImages = {};
 
   bool _isLoadingIndex = false;
   String? _indexErrorMessage;
@@ -74,32 +77,24 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   bool _isLoading = false;
 
   UserLocation? _userLocation;
-
   List<NearbyStation> _allStations = const [];
-
-  List<NearbyStation> get _visibleStations =>
-      _allStations
-          .where((s) => s.distanceKm <= _selectedRadiusKm)
-          .toList();
 
   NearbyStation? get _nearestStation =>
       _allStations.isEmpty ? null : _allStations.first;
 
-  List<NearbyStation> get _selectedStations =>
-      _allStations.take(2).toList();
+  List<NearbyStation> get _selectedStations => _allStations.take(2).toList();
 
   String? _errorMessage;
   LocationIssue? _locationIssue;
 
   bool _showCircles = true;
-  bool _showNdvi = true;
+  bool _showOverlay = true;
 
   @override
   void initState() {
     super.initState();
 
     _stationService = StationService(apiKey: widget.apiKey);
-
     _sentinelHubService = SentinelHubService(
       clientId: widget.sentinelClientId,
       clientSecret: widget.sentinelClientSecret,
@@ -110,59 +105,54 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
   @override
   void dispose() {
+    _stationService.dispose();
     _sentinelHubService.dispose();
     _mapController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadLocationAndStations() async {
+  Future<void> _loadLocationAndStations({bool forceRefresh = false}) async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
       _locationIssue = null;
       _indexErrorMessage = null;
-      _spectralRaster = null;
-      _spectralImageBytes = null;
       _selectedWeatherStation = null;
     });
 
     try {
       final location = await _locationService.getCurrentLocation();
-
       if (!mounted) return;
-
       setState(() => _userLocation = location);
 
       final nearby = await _stationService.fetchNearbyStations(
         userLat: location.latitude,
         userLon: location.longitude,
+        forceRefresh: forceRefresh,
       );
-
       if (!mounted) return;
-
       setState(() => _allStations = nearby);
 
       final selectedStations = _selectedStations;
-
-      final freshestStation = _stationSelector.selectFreshest(
+      final freshestStation = _stationService.selectFreshest(
         stations: selectedStations,
       );
 
       WeatherObservations? observation;
-
       if (freshestStation != null) {
         try {
           observation = await _stationService.fetchCurrentObservations(
             station: freshestStation,
+            forceRefresh: forceRefresh,
           );
 
           if (observation != null) {
-            debugPrint('[Weather] Observación recibida correctamente.');
-            debugPrint('[Weather] Fecha UTC: ${observation.observedAtUtc}');
-            debugPrint('[Weather] Temperatura: ${observation.temperatureCelsius} °C');
-            debugPrint('[Weather] Humedad: ${observation.humidityPercent} %');
-            debugPrint('[Weather] Viento: ${observation.windSpeedMetersPerSecond} m/s');
-            debugPrint('[Weather] Dirección: ${observation.windDirectionDegrees}°');
+            debugPrint(
+              '[Weather] Obs UTC: ${observation.observedAtUtc} | '
+              '${observation.temperatureCelsius}°C | '
+              '${observation.humidityPercent}% | '
+              '${observation.windSpeedMetersPerSecond} m/s',
+            );
           } else {
             debugPrint('[Weather] La estación no devolvió observaciones.');
           }
@@ -171,6 +161,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
         }
       }
 
+      if (!mounted) return;
       setState(() {
         _selectedWeatherStation = freshestStation;
         _weatherObservations = observation;
@@ -179,13 +170,12 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       if (freshestStation != null) {
         debugPrint(
           '[Weather] Estación seleccionada: '
-          '${freshestStation.station.name} '
-          '(ID: ${freshestStation.station.id})',
+          '${freshestStation.station.name} (${freshestStation.station.id})',
         );
       } else {
         debugPrint(
-          '[Weather] Ninguna de las dos estaciones tiene '
-          'una actualización válida dentro de los últimos 30 minutos.',
+          '[Weather] Ninguna de las estaciones seleccionadas tiene '
+          'una actualización dentro de los últimos 30 minutos.',
         );
       }
 
@@ -194,15 +184,12 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
         userLon: location.longitude,
         stations: selectedStations,
       );
-
       if (!mounted) return;
-
       setState(() => _areaOfInterest = aoi);
 
-      await _loadSelectedIndex(aoi);
+      await _loadSatelliteLayer(aoi, forceCatalogCheck: forceRefresh);
     } on LocationException catch (e) {
       if (!mounted) return;
-
       setState(() {
         _errorMessage = e.message;
         _locationIssue = e.issue;
@@ -210,18 +197,15 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       });
     } on StationException catch (e) {
       if (!mounted) return;
-
       debugPrint(
         '[StationsMap] ${e.message} | ${e.technicalDetail ?? ""}',
       );
-
       setState(() {
         _errorMessage = e.message;
         _allStations = const [];
       });
     } catch (e) {
       if (!mounted) return;
-
       setState(() {
         _errorMessage = 'Error inesperado: ${redactSecrets(e.toString())}';
         _allStations = const [];
@@ -233,66 +217,181 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     }
   }
 
-  Future<void> _loadSelectedIndex(AreaOfInterest aoi) async {
+  Future<void> _loadSatelliteLayer(
+    AreaOfInterest aoi, {
+    bool forceCatalogCheck = false,
+  }) async {
     setState(() {
       _isLoadingIndex = true;
       _indexErrorMessage = null;
     });
 
     try {
-      final now = DateTime.now().toUtc();
-      final from = now.subtract(const Duration(days: 30));
+      await _satelliteCache.init();
 
-      final SpectralIndexRaster raster;
+      final aoiKey = SatelliteCacheStore.buildAoiKey(aoi.bounds);
 
-      switch (_selectedIndex) {
-        case SpectralIndexType.ndvi:
-          raster = await _sentinelHubService.getNdvi(
-            aoi: aoi,
-            from: from,
-            to: now,
+      SatelliteCacheEntry? targetEntry =
+          _satelliteCache.getLatestUsableForAoi(aoiKey);
+
+      if (_satelliteCache.shouldCheckCatalog(
+        aoiKey,
+        force: forceCatalogCheck,
+      )) {
+        final swCatalog = Stopwatch()..start();
+
+        final now = DateTime.now().toUtc();
+        final from = now.subtract(const Duration(days: 30));
+
+        final acquisitions = await _sentinelHubService.searchAcquisitions(
+          bounds: aoi.bounds,
+          from: from,
+          to: now,
+        );
+
+        swCatalog.stop();
+
+        debugPrint(
+          '[Satellite] Catalog API: ${acquisitions.length} escenas '
+          'en ${swCatalog.elapsedMilliseconds} ms',
+        );
+
+        await _satelliteCache.markCatalogChecked(aoiKey);
+
+        // Priorizar la adquisición con menor cobertura nubosa.
+        // En caso de empate, elegir la más reciente.
+        acquisitions.sort((a, b) {
+          final cloudA = a.cloudCoverPercent ?? double.infinity;
+          final cloudB = b.cloudCoverPercent ?? double.infinity;
+
+          final cloudComparison = cloudA.compareTo(cloudB);
+
+          if (cloudComparison != 0) {
+            return cloudComparison;
+          }
+
+          return b.acquisitionDateUtc.compareTo(a.acquisitionDateUtc);
+        });
+
+        debugPrint('[Satellite] Orden de selección por nubosidad:');
+
+        for (final acq in acquisitions) {
+          debugPrint(
+            '  ${acq.acquisitionDateUtc.toIso8601String()} | '
+            'nubosidad: ${acq.cloudCoverPercent?.toStringAsFixed(1) ?? "N/D"}%',
           );
+        }
+
+        for (final acq in acquisitions) {
+          final cacheKey = SatelliteCacheStore.buildCacheKey(
+            aoiKey: aoiKey,
+            acquisition: acq,
+            width: _rasterSize,
+            height: _rasterSize,
+            evalscriptVersion: SentinelHubService.evalscriptVersion,
+          );
+
+          final existing = _satelliteCache.getEntry(cacheKey);
+
+          if (existing != null) {
+            if (existing.isUsable && existing.hasGeoTiff) {
+              targetEntry = existing;
+
+              debugPrint(
+                '[Satellite] Reutilizando mejor escena cacheada: '
+                '${acq.acquisitionDateUtc.toIso8601String()} | '
+                'nubosidad: ${acq.cloudCoverPercent?.toStringAsFixed(1) ?? "N/D"}%',
+              );
+
+              break;
+            }
+
+            continue;
+          }
+
+          final swDownload = Stopwatch()..start();
+
+          final geoTiffBytes =
+              await _sentinelHubService.fetchMultiIndexGeoTiffBytes(
+            bounds: aoi.bounds,
+            acquisitionDateUtc: acq.acquisitionDateUtc,
+            width: _rasterSize,
+            height: _rasterSize,
+          );
+
+          swDownload.stop();
+
+          final swDecode = Stopwatch()..start();
+
+          final decoded = _geoTiffDecoder.decodeMultiBand(
+            bytes: geoTiffBytes,
+            bounds: aoi.bounds,
+            acquisitionDate: acq.acquisitionDateUtc,
+          );
+
+          swDecode.stop();
+
+          final isUsable =
+              decoded.isUsable(minValidFraction: _minValidAoiFraction);
+
+          debugPrint(
+            '[Satellite] Escena: '
+            '${acq.acquisitionDateUtc.toIso8601String()} | '
+            'nubosidad=${acq.cloudCoverPercent?.toStringAsFixed(1) ?? "N/D"}% | '
+            'descarga=${swDownload.elapsedMilliseconds} ms | '
+            'decode=${swDecode.elapsedMilliseconds} ms | '
+            'válidos AOI=${(decoded.validFraction * 100).toStringAsFixed(1)}% | '
+            'usable=$isUsable',
+          );
+
+          final entry = SatelliteCacheEntry(
+            cacheKey: cacheKey,
+            aoiKey: aoiKey,
+            acquisitionId: acq.id,
+            acquisitionDateUtc: acq.acquisitionDateUtc,
+            cachedAtUtc: DateTime.now().toUtc(),
+            width: decoded.width,
+            height: decoded.height,
+            evalscriptVersion: SentinelHubService.evalscriptVersion,
+            validFraction: decoded.validFraction,
+            isUsable: isUsable,
+            hasGeoTiff: isUsable,
+          );
+
+          if (!isUsable) {
+            await _satelliteCache.recordUnusableScene(entry);
+            continue;
+          }
+
+          await _satelliteCache.saveGeoTiff(
+            entry: entry,
+            bytes: geoTiffBytes,
+          );
+
+          await _renderAndCacheAllIndices(
+            cacheKey: cacheKey,
+            decoded: decoded,
+          );
+
+          targetEntry = entry;
+
+          debugPrint(
+            '[Satellite] Mejor escena seleccionada: '
+            '${acq.acquisitionDateUtc.toIso8601String()}',
+          );
+
           break;
-
-        case SpectralIndexType.ndmi:
-          raster = await _sentinelHubService.getNdmi(
-            aoi: aoi,
-            from: from,
-            to: now,
-          );
-          break;
-        
-        case SpectralIndexType.ndwi:
-          raster = await _sentinelHubService.getNdwi(
-            aoi: aoi,
-            from: from,
-            to: now,
-          );
-          break;
-
-        default:
-          throw UnsupportedError(
-            'El índice ${_selectedIndex.name.toUpperCase()} '
-            'todavía no está implementado.',
-          );
+        }
       }
 
-      final imageBytes = _ndviImageRenderer.render(raster);
+      if (targetEntry == null) {
+        throw Exception(
+          'No se encontraron escenas utilizables para esta zona '
+          'en los últimos 30 días.',
+        );
+      }
 
-      if (!mounted) return;
-
-      setState(() {
-        _spectralRaster = raster;
-        _spectralImageBytes = imageBytes;
-      });
-
-      debugPrint(
-        '[${_selectedIndex.name.toUpperCase()}] Raster recibido: '
-        '${raster.width}x${raster.height} | '
-        'Mínimo: ${raster.minimum} | '
-        'Máximo: ${raster.maximum} | '
-        'Promedio: ${raster.mean}',
-      );
+      await _loadImagesForEntry(targetEntry, aoi.bounds);
     } catch (e) {
       if (!mounted) return;
 
@@ -308,6 +407,111 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
         });
       }
     }
+  }
+
+
+  Future<void> _renderAndCacheAllIndices({
+    required String cacheKey,
+    required DecodedMultiIndex decoded,
+  }) async {
+    final swRender = Stopwatch()..start();
+    final newImages = <SpectralIndexType, MemoryImage>{};
+
+    for (final type in GeoTiffDecoder.bandOrder) {
+      final raster = decoded.rasters[type];
+      if (raster == null) continue;
+
+      final pngBytes = _indexRenderer.render(raster);
+      await _satelliteCache.savePng(
+        cacheKey: cacheKey,
+        indexType: type,
+        paletteVersion: NdviImageRenderer.paletteVersion,
+        pngBytes: pngBytes,
+      );
+      newImages[type] = MemoryImage(pngBytes);
+    }
+
+    swRender.stop();
+    debugPrint(
+      '[Satellite] Render 3 PNGs (v${NdviImageRenderer.paletteVersion}): '
+      '${swRender.elapsedMilliseconds} ms',
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _activeCacheKey = cacheKey;
+      _memoryImages
+        ..clear()
+        ..addAll(newImages);
+    });
+  }
+
+  Future<void> _loadImagesForEntry(
+    SatelliteCacheEntry entry,
+    GeoBound bounds,
+  ) async {
+    if (_activeCacheKey == entry.cacheKey &&
+        _memoryImages.length == GeoTiffDecoder.bandOrder.length) {
+      if (!mounted) return;
+      setState(() {
+        _activeBounds = bounds;
+        _activeAcquisitionDate = entry.acquisitionDateUtc;
+      });
+      return;
+    }
+
+    final loaded = <SpectralIndexType, MemoryImage>{};
+    bool needsRegeneration = false;
+
+    for (final type in GeoTiffDecoder.bandOrder) {
+      final png = await _satelliteCache.readPngBytes(
+        cacheKey: entry.cacheKey,
+        indexType: type,
+        paletteVersion: NdviImageRenderer.paletteVersion,
+      );
+      if (png == null) {
+        needsRegeneration = true;
+        break;
+      }
+      loaded[type] = MemoryImage(png);
+    }
+
+    if (needsRegeneration) {
+      final geoTiffBytes =
+          await _satelliteCache.readGeoTiffBytes(entry.cacheKey);
+      if (geoTiffBytes == null) {
+        throw Exception('Falta el GeoTIFF original en caché local.');
+      }
+
+      debugPrint(
+        '[Satellite] Regenerando PNGs localmente desde GeoTIFF '
+        '(palette v${NdviImageRenderer.paletteVersion})...',
+      );
+
+      final decoded = _geoTiffDecoder.decodeMultiBand(
+        bytes: geoTiffBytes,
+        bounds: bounds,
+        acquisitionDate: entry.acquisitionDateUtc,
+      );
+      await _renderAndCacheAllIndices(
+        cacheKey: entry.cacheKey,
+        decoded: decoded,
+      );
+    } else {
+      if (!mounted) return;
+      setState(() {
+        _activeCacheKey = entry.cacheKey;
+        _memoryImages
+          ..clear()
+          ..addAll(loaded);
+      });
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _activeBounds = bounds;
+      _activeAcquisitionDate = entry.acquisitionDateUtc;
+    });
   }
 
   void _showStationDetails(NearbyStation item) {
@@ -339,8 +543,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                   '${s.longitude.toStringAsFixed(5)}',
                 ),
                 Text('Fuente: ${s.source}'),
-                if (s.qcStatus != null)
-                  Text('Estado QC: ${s.qcStatus}'),
+                if (s.qcStatus != null) Text('Estado QC: ${s.qcStatus}'),
                 if (s.lastUpdateUtc != null)
                   Text(
                     'Última actualización (UTC): '
@@ -356,6 +559,8 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final hasActiveImage = _memoryImages[_selectedIndex] != null;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('MultiRiskᴬᴵ — Mapa de estaciones'),
@@ -363,7 +568,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
           IconButton(
             onPressed: _isLoading || _isLoadingIndex
                 ? null
-                : _loadLocationAndStations,
+                : () => _loadLocationAndStations(forceRefresh: true),
             icon: const Icon(Icons.refresh),
             tooltip: 'Actualizar',
           ),
@@ -384,41 +589,26 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
           FloatingActionButton(
             heroTag: 'toggleSpectralIndex',
             mini: true,
-            onPressed: _spectralRaster == null
+            onPressed: !hasActiveImage
                 ? null
-                : () {
-                    setState(() {
-                      _showNdvi = !_showNdvi;
-                    });
-                  },
-            tooltip: _showNdvi
+                : () => setState(() => _showOverlay = !_showOverlay),
+            tooltip: _showOverlay
                 ? 'Ocultar ${_selectedIndex.name.toUpperCase()}'
                 : 'Mostrar ${_selectedIndex.name.toUpperCase()}',
             child: Icon(
-              _showNdvi ? Icons.layers : Icons.layers_outlined,
+              _showOverlay ? Icons.layers : Icons.layers_outlined,
             ),
           ),
-
-          const SizedBox(height: 12,),
-
+          const SizedBox(height: 12),
           FloatingActionButton.small(
             heroTag: 'toggleCircles',
-            onPressed: () {
-              setState(() {
-                _showCircles = !_showCircles;
-              });
-            },
-            tooltip: _showCircles
-              ? 'Ocultar círculos'
-              : 'Mostrar Círculos',
+            onPressed: () => setState(() => _showCircles = !_showCircles),
+            tooltip: _showCircles ? 'Ocultar círculos' : 'Mostrar círculos',
             child: Icon(
-              _showCircles
-                ? Icons.visibility_off
-                : Icons.visibility,
+              _showCircles ? Icons.visibility_off : Icons.visibility,
             ),
           ),
-
-          const SizedBox(height: 12,),
+          const SizedBox(height: 12),
           if (_userLocation != null)
             FloatingActionButton(
               heroTag: 'mylocation',
@@ -428,7 +618,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                     _userLocation!.latitude,
                     _userLocation!.longitude,
                   ),
-                  11.5
+                  11.5,
                 );
               },
               tooltip: 'Centrar en mi ubicación',
@@ -443,10 +633,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     return Material(
       elevation: 1,
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 8,
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(
           children: [
             const Text('Radio: '),
@@ -462,10 +649,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                         label: Text('${km.toInt()} km'),
                         selected: _selectedRadiusKm == km,
                         onSelected: (selected) {
-                          if (!selected || _selectedRadiusKm == km) {
-                            return;
-                          }
-
+                          if (!selected || _selectedRadiusKm == km) return;
                           setState(() => _selectedRadiusKm = km);
                         },
                       ),
@@ -482,10 +666,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
   Widget _buildIndexSelector() {
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: 8
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       child: SegmentedButton<SpectralIndexType>(
         segments: const [
           ButtonSegment<SpectralIndexType>(
@@ -493,38 +674,30 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             label: Text('NDVI'),
             icon: Icon(Icons.eco),
           ),
-
           ButtonSegment<SpectralIndexType>(
             value: SpectralIndexType.ndmi,
             label: Text('NDMI'),
-            icon: Icon(Icons.water_drop)
+            icon: Icon(Icons.water_drop),
           ),
-
           ButtonSegment<SpectralIndexType>(
             value: SpectralIndexType.ndwi,
             label: Text('NDWI'),
-            icon: Icon(Icons.water)
+            icon: Icon(Icons.water),
           ),
         ],
         selected: {_selectedIndex},
         onSelectionChanged: (selection) {
           final index = selection.first;
-
-          if (index == _selectedIndex || _isLoadingIndex) {
-            return;
-          }
+          if (index == _selectedIndex) return;
 
           setState(() {
             _selectedIndex = index;
-            _spectralRaster = null;
-            _spectralImageBytes = null;
             _indexErrorMessage = null;
           });
 
-          final aoi = _areaOfInterest;
-
-          if (aoi != null) {
-            _loadSelectedIndex(aoi);
+          // Si todavía no hay imágenes en memoria para el AOI, cargarlas.
+          if (!_memoryImages.containsKey(index) && _areaOfInterest != null) {
+            _loadSatelliteLayer(_areaOfInterest!);
           }
         },
       ),
@@ -554,15 +727,19 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       _userLocation!.longitude,
     );
 
+    final visibleStations = _allStations
+        .where((s) => s.distanceKm <= _selectedRadiusKm)
+        .toList();
     final selectedStations = _selectedStations;
-
     final selectedIds = {
       for (final s in selectedStations) s.station.id,
     };
-
-    final otherVisibleStations = _visibleStations.where(
+    final otherVisibleStations = visibleStations.where(
       (s) => !selectedIds.contains(s.station.id),
     );
+
+    final activeImage = _memoryImages[_selectedIndex];
+    final activeIndexName = _selectedIndex.name.toUpperCase();
 
     return Stack(
       children: [
@@ -574,34 +751,23 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
           ),
           children: [
             TileLayer(
-              urlTemplate:
-                  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
               userAgentPackageName: 'com.example.multiriskai',
             ),
-
-            if (_showNdvi &&
-              _spectralRaster != null &&
-              _spectralImageBytes != null)
-            OverlayImageLayer(
-              overlayImages: [
-                OverlayImage(
-                  imageProvider: MemoryImage(_spectralImageBytes!),
-                  bounds: LatLngBounds(
-                    LatLng(
-                      _spectralRaster!.bounds.south,
-                      _spectralRaster!.bounds.west,
+            if (_showOverlay && activeImage != null && _activeBounds != null)
+              OverlayImageLayer(
+                overlayImages: [
+                  OverlayImage(
+                    imageProvider: activeImage,
+                    bounds: LatLngBounds(
+                      LatLng(_activeBounds!.south, _activeBounds!.west),
+                      LatLng(_activeBounds!.north, _activeBounds!.east),
                     ),
-                    LatLng(
-                      _spectralRaster!.bounds.north,
-                      _spectralRaster!.bounds.east,
-                    ),
+                    opacity: 0.90,
+                    gaplessPlayback: true,
                   ),
-                  opacity: 0.90,
-                  gaplessPlayback: true,
-                ),
-              ],
-            ),
-
+                ],
+              ),
             if (_showCircles)
               CircleLayer(
                 circles: [
@@ -613,23 +779,13 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                     borderColor: Colors.teal,
                     borderStrokeWidth: 2,
                   ),
-                ],
-              ),
-            
-            if (_showCircles)
-              CircleLayer(
-                circles: [
-                  for (var i = 0; i < selectedStations.length; i++)
+                  for (final station in selectedStations)
                     _buildCoverageCircle(
-                      selectedStations[i],
-                      isNearest: identical(
-                        selectedStations[i],
-                        _nearestStation,
-                      ),
+                      station,
+                      isNearest: identical(station, _nearestStation),
                     ),
                 ],
               ),
-
             MarkerLayer(
               markers: [
                 Marker(
@@ -642,25 +798,16 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                     size: 40,
                   ),
                 ),
-
                 ...otherVisibleStations.map(
-                  (item) => _buildStationMarker(
-                    item,
-                    isSelected: false,
-                  ),
+                  (item) => _buildStationMarker(item, isSelected: false),
                 ),
-
-                ..._selectedStations.map(
-                  (item) => _buildStationMarker(
-                    item,
-                    isSelected: true,
-                  ),
+                ...selectedStations.map(
+                  (item) => _buildStationMarker(item, isSelected: true),
                 ),
               ],
             ),
           ],
         ),
-
         if (_isLoading || _isLoadingIndex)
           const Positioned(
             top: 0,
@@ -668,35 +815,34 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             right: 0,
             child: LinearProgressIndicator(),
           ),
-
         if (_isLoadingIndex)
-          const Positioned(
+          Positioned(
             top: 12,
             right: 12,
             child: Chip(
-              avatar: SizedBox(
+              avatar: const SizedBox(
                 width: 16,
                 height: 16,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                ),
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
-              label: Text('Cargando NDVI'),
+              label: Text('Cargando $activeIndexName'),
             ),
           )
-        else if (_spectralRaster != null && _showNdvi)
-          const Positioned(
+        else if (activeImage != null && _showOverlay)
+          Positioned(
             top: 12,
             right: 12,
             child: Chip(
-              avatar: Icon(
-                Icons.satellite_alt,
-                size: 18,
+              avatar: const Icon(Icons.satellite_alt, size: 18),
+              label: Text(
+                _activeAcquisitionDate == null
+                    ? '$activeIndexName activo'
+                    : '$activeIndexName · '
+                        '${_activeAcquisitionDate!.day}/'
+                        '${_activeAcquisitionDate!.month}',
               ),
-              label: Text('NDVI activo'),
             ),
           ),
-
         if (_indexErrorMessage != null)
           Positioned(
             left: 12,
@@ -707,19 +853,15 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Text(
-                  'Error al obtener NDVI:\n$_indexErrorMessage',
+                  'Error al obtener $activeIndexName:\n$_indexErrorMessage',
                   style: TextStyle(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .onErrorContainer,
+                    color: Theme.of(context).colorScheme.onErrorContainer,
                   ),
                 ),
               ),
             ),
           ),
-
-        if (_errorMessage != null ||
-            (!_isLoading && _visibleStations.isEmpty))
+        if (_errorMessage != null || (!_isLoading && visibleStations.isEmpty))
           Positioned(
             left: 12,
             right: 12,
@@ -740,7 +882,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             top: 12,
             child: Chip(
               label: Text(
-                '${_visibleStations.length} estaciones '
+                '${visibleStations.length} estaciones '
                 'en ${_selectedRadiusKm.toInt()} km',
               ),
             ),
@@ -775,16 +917,10 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     required bool isNearest,
   }) {
     final coverage = CoverageCircle.fromStation(item.station);
-
-    final color = isNearest
-        ? Colors.deepOrange
-        : Colors.orange;
+    final color = isNearest ? Colors.deepOrange : Colors.orange;
 
     return CircleMarker(
-      point: LatLng(
-        coverage.latitude,
-        coverage.longitude,
-      ),
+      point: LatLng(coverage.latitude, coverage.longitude),
       radius: coverage.radiusMeter,
       useRadiusInMeter: true,
       color: color.withAlpha(isNearest ? 70 : 40),
@@ -795,7 +931,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
   String _emptyMessage() {
     final nearest = _nearestStation;
-
     if (nearest == null) {
       return 'No hay estaciones cerca de ti';
     }
@@ -823,15 +958,12 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             const SizedBox(height: 16),
             if (_locationIssue == LocationIssue.serviceDisabled)
               FilledButton(
-                onPressed: () =>
-                    _locationService.openLocationSettings(),
+                onPressed: () => _locationService.openLocationSettings(),
                 child: const Text('Activar GPS'),
               )
-            else if (_locationIssue ==
-                LocationIssue.permissionDeniedForever)
+            else if (_locationIssue == LocationIssue.permissionDeniedForever)
               FilledButton(
-                onPressed: () =>
-                    _locationService.openAppSettings(),
+                onPressed: () => _locationService.openAppSettings(),
                 child: const Text('Abrir ajustes de la app'),
               )
             else

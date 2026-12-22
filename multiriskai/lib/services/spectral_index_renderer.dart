@@ -2,7 +2,7 @@
 Spectral Index image render
   File location: ../lib/services/ndvi_image_render.dart
   Date: 22 / 12 / 2026
-  Comment: Palettes moved to static const + paletteVersion for PNG cache.
+  Comment: Supports temporal composites. Palettes moved to static const.
   Made by 'Kiki' 📸
 */
 
@@ -15,7 +15,9 @@ import '../models/ndvi_models.dart';
 typedef _ColorStop = (double, (int, int, int));
 
 class NdviImageRenderer {
-  static const int paletteVersion = 1;
+  static const int paletteVersion = 2;
+
+  static const int _opacity = 190;
 
   // NDVI: actividad de la vegetación.
   static const List<_ColorStop> _ndviStops = [
@@ -59,6 +61,7 @@ class NdviImageRenderer {
 
     for (int y = 0; y < height; y++) {
       final rowOffset = y * width;
+
       for (int x = 0; x < width; x++) {
         final index = rowOffset + x;
 
@@ -67,12 +70,35 @@ class NdviImageRenderer {
           continue;
         }
 
-        final color = _interpolateStops(raster.values[index], stops);
-        output.setPixelRgba(x, y, color.$1, color.$2, color.$3, 190);
+        final value = raster.values[index];
+
+        if (!value.isFinite) {
+          output.setPixelRgba(x, y, 0, 0, 0, 0);
+          continue;
+        }
+
+        final color = _interpolateStops(value, stops);
+
+        output.setPixelRgba(
+          x,
+          y,
+          color.$1,
+          color.$2,
+          color.$3,
+          _opacity,
+        );
       }
     }
 
     return Uint8List.fromList(img.encodePng(output));
+  }
+
+  Uint8List renderComposite(
+    TemporalSpectralComposite composite,
+    SpectralIndexType indexType,
+  ) {
+    final raster = composite.rasterFor(indexType);
+    return render(raster);
   }
 
   List<_ColorStop> _stopsFor(SpectralIndexType indexType) {
