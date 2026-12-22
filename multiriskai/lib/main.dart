@@ -1,17 +1,16 @@
 /*
 Main File 🫩✌️
   File location: ../lib/main.dart
-  Date: 16 / 12 / 2026
-  
-  It’s not as fun as it seems. it’s just settings.
+  Date: 22 / 12 / 2026
+
+  It's not as fun as it seems. It's just settings.
   Made by 'Kiki' 👩‍💻🧙‍♂️
 */
 
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
-import 'config/open_topography_config.dart';
-
+import 'config/api_config.dart';
 import 'screens/stations_map_screen.dart';
 
 Future<void> main() async {
@@ -19,15 +18,15 @@ Future<void> main() async {
 
   await dotenv.load(fileName: '.env');
 
-  debugPrint('[OpenTopography] Key configurada: ${OpenTopographyConfig.hasApiKey}');
+  debugPrint(
+    '[OpenTopography] Key configurada: ${ApiConfig.hasOpenTopographyApiKey}',
+  );
+  debugPrint(
+    '[WeatherUnderground] Key configurada: '
+    '${ApiConfig.hasWeatherUndergroundApiKey}',
+  );
 
-  final clientId = dotenv.env['SENTINEL_CLIENT_ID'];
-  final clientSecret = dotenv.env['SENTINEL_CLIENT_SECRET'];
-
-  if (clientId == null ||
-      clientId.isEmpty ||
-      clientSecret == null ||
-      clientSecret.isEmpty) {
+  if (!ApiConfig.hasSentinelCredentials) {
     throw StateError(
       'Faltan las credenciales de Sentinel Hub en el archivo .env',
     );
@@ -35,24 +34,24 @@ Future<void> main() async {
 
   runApp(
     MyApp(
-      sentinelClientId: clientId,
-      sentinelClientSecret: clientSecret,
+      weatherApiKey: ApiConfig.weatherUndergroundApiKey,
+      sentinelClientId: ApiConfig.sentinelClientId,
+      sentinelClientSecret: ApiConfig.sentinelClientSecret,
     ),
   );
 }
 
 class MyApp extends StatelessWidget {
+  final String weatherApiKey;
   final String sentinelClientId;
   final String sentinelClientSecret;
 
   const MyApp({
     super.key,
+    required this.weatherApiKey,
     required this.sentinelClientId,
     required this.sentinelClientSecret,
   });
-
-  static const String _wuApiKey =
-      'b6406d53bbee435a806d53bbee735ae1';
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +63,7 @@ class MyApp extends StatelessWidget {
         useMaterial3: true,
       ),
       home: StationsMapScreen(
-        apiKey: _wuApiKey,
+        apiKey: weatherApiKey,
         sentinelClientId: sentinelClientId,
         sentinelClientSecret: sentinelClientSecret,
       ),

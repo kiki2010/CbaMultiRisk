@@ -144,7 +144,7 @@ class StationService {
         final stationLat = _toDouble(_listItem(lats, i));
         final stationLon = _toDouble(_listItem(lons, i));
 
-        if (id == null || id.isEmpty || GeoUtils.isValidCoordinate(stationLat, stationLon)) {
+        if (id == null || id.isEmpty || !GeoUtils.isValidCoordinate(stationLat, stationLon)) {
           debugPrint('[WU near] Index excluded $i (id=$id, lat=$stationLat, lon=$stationLon)');
           continue;
         }
