@@ -23,7 +23,7 @@ import '../services/location_service.dart';
 import '../services/station_service.dart';
 import '../services/aoi_service.dart';
 import '../services/sentinel_hub.dart';
-import '../services/ndvi_image_render.dart';
+import '../services/spectral_index_renderer.dart';
 import '../services/secret_redactor.dart';
 import '../services/station_selector.dart';
 
