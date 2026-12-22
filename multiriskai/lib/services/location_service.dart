@@ -1,8 +1,8 @@
 /*
 Location Services
   File location: ../lib/services/location_service.dart
-  Date: 16 / 12 / 2026
-  
+  Date: 22 / 12 / 2026
+  Comment: Fixed a bug in permissions that occurred when the user denied the location permission.
   Made by 'Kiki' 📌
 */
 
@@ -13,14 +13,14 @@ class UserLocation {
   final double latitude;
   final double longitude;
   final double accuracyMeters;
-  final DateTime timestap;
+  final DateTime timestamp;
   final bool isLastKnown;
 
   const UserLocation({
     required this.latitude,
     required this.longitude,
     required this.accuracyMeters,
-    required this.timestap,
+    required this.timestamp,
     this.isLastKnown = false,
   });
 }
@@ -52,7 +52,7 @@ class LocationService {
 
     if (!serviceEnabled) {
       throw const LocationException(
-        'El GPS esta desactivado'
+        'The GPS is disabled'
         ,
         LocationIssue.serviceDisabled
       );
@@ -63,16 +63,16 @@ class LocationService {
       permission = await Geolocator.requestPermission();
       if (permission == LocationPermission.denied) {
         throw const LocationException(
-          'Permiso rechazado, necesitamos tu ubicación para funcionar'
+          'Permission denied, we need your location to function'
           ,
-          LocationIssue.serviceDisabled 
+          LocationIssue.permissionDenied 
         );
       }
     }
 
     if (permission == LocationPermission.deniedForever) {
       throw const LocationException(
-        'Permiso rechazado para siempre'
+        'Permission denied forever'
         ,
         LocationIssue.permissionDeniedForever,
       );
@@ -86,18 +86,18 @@ class LocationService {
         )
       );
 
-      return UserLocation(latitude: position.latitude, longitude: position.longitude, accuracyMeters: position.accuracy, timestap: position.timestamp);
+      return UserLocation(latitude: position.latitude, longitude: position.longitude, accuracyMeters: position.accuracy, timestamp: position.timestamp);
     } on TimeoutException {
       final lastKnown = await Geolocator.getLastKnownPosition();
 
       if (lastKnown != null) {
-        return UserLocation(latitude: lastKnown.latitude, longitude: lastKnown.longitude, accuracyMeters: lastKnown.accuracy, timestap: lastKnown.timestamp, isLastKnown: true);
+        return UserLocation(latitude: lastKnown.latitude, longitude: lastKnown.longitude, accuracyMeters: lastKnown.accuracy, timestamp: lastKnown.timestamp, isLastKnown: true);
       }
 
-      throw const LocationException('No se pudo obtener gps a tiempo', LocationIssue.timeout);
+      throw const LocationException('Could not obtain GPS in time', LocationIssue.timeout);
     } catch (e) {
       throw LocationException(
-        'Error al obtener la ubicación: $e',
+        'Error retrieving location: $e',
         LocationIssue.unknown,
       );
     }
