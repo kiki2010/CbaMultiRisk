@@ -253,8 +253,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
         await _satelliteCache.markCatalogChecked(aoiKey);
 
-        // Priorizar la adquisición con menor cobertura nubosa.
-        // En caso de empate, elegir la más reciente.
         acquisitions.sort((a, b) {
           final cloudA = a.cloudCoverPercent ?? double.infinity;
           final cloudB = b.cloudCoverPercent ?? double.infinity;
@@ -631,7 +629,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('MultiRiskᴬᴵ — Mapa de estaciones'),
+        title: const Text('Estaciones + satelites'),
         actions: [
           IconButton(
             onPressed: _isLoading || _isLoadingIndex
