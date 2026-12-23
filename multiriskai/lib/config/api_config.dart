@@ -31,4 +31,19 @@ class ApiConfig {
   // Weather Underground (‾◡◝)
   static String get weatherUndergroundApiKey => dotenv.env['WEATHER_UNDERGROUND_API_KEY']?.trim() ?? '';
   static bool get hasWeatherUndergroundApiKey => weatherUndergroundApiKey.isNotEmpty;
+
+  // NASA GPM IMERG (´▽`ʃ♡ƪ)
+  static const String gpmBaseUrl = 'https://jsimpsonhttps.pps.eosdis.nasa.gov';
+
+  static const String gpmGisPath = '/imerg/gis/early';
+  static const String gpmVersion = 'V07B';
+  static const String gpmRun = 'Early';
+
+  static Uri get gpmBaseUri => Uri.parse(gpmBaseUrl);
+
+  static Uri get gpmDirectoryUri => gpmBaseUri.replace(path: '$gpmGisPath/');
+
+  static String get gpmPpsEmail => dotenv.env['GPM_PPS_EMAIL']?.trim().toLowerCase() ?? '';
+
+  static bool get hasGpmCredentials => gpmPpsEmail.isNotEmpty;
 }

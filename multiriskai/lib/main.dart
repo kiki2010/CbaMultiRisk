@@ -9,6 +9,7 @@ Main File 🫩✌️
 
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:multiriskai/services/gpm_api_client.dart';
 
 import 'config/api_config.dart';
 import 'screens/stations_map_screen.dart';
@@ -17,6 +18,25 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await dotenv.load(fileName: '.env');
+
+  final gpmClient = GpmApiClient();
+
+  try {
+    final now = DateTime.now().toUtc();
+
+    final files = await gpmClient.listFiles(year: now.year, month: now.month);
+    
+    debugPrint('GPM: ${files.length} archivos encontrados');
+
+    for (final file in files.take(10)) {
+      debugPrint(file.toString());
+      debugPrint('URL: ${file.uri}');
+    }
+  } catch (e) {
+    debugPrint('Error GPM: $e');
+  } finally {
+    gpmClient.close();
+  }
 
   debugPrint(
     '[OpenTopography] Key configurada: ${ApiConfig.hasOpenTopographyApiKey}',
