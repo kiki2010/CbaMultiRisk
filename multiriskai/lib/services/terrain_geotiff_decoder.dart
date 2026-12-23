@@ -1,10 +1,18 @@
+/*
+terrain geotiff decoder
+  file location: lib\services\terrain_geotiff_decoder.dart
+
+  21 / 12 / 2026
+
+  MADE BY KIKI :P
+*/
 
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:geoimage/geoimage.dart';
-import 'package:multiriskai/models/geo_models.dart';
+import '../models/geo_models.dart';
 
 class TerrainRaster {
   final int width;

@@ -1,15 +1,16 @@
 /*
 Map + Stations + Satellite Screen
   File location: ../lib/screens/stations_map_screen.dart
-  Date: 22 / 12 / 2026
-
-  Comments: Multi-band Sentinel Hub + Persistent GeoTIFF/PNG cache + Weather TTL.
-
+  Date: 23 / 12 / 2026
+  Comments: Agregadas alturas
   Made by 'Kiki' 💻
 */
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../models/geo_models.dart';
 import '../models/ndvi_models.dart';
@@ -23,6 +24,9 @@ import '../services/secret_redactor.dart';
 import '../services/sentinel_hub.dart';
 import '../services/spectral_index_renderer.dart';
 import '../services/station_service.dart';
+import '../services/open_topography_service.dart';
+import '../services/terrain_geotiff_decoder.dart';
+import '../services/terrain_renderer.dart';
 
 class StationsMapScreen extends StatefulWidget {
   final String apiKey;
@@ -53,6 +57,18 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
   late final StationService _stationService;
   late final SentinelHubService _sentinelHubService;
+
+  final _terrainDecoder = TerrainGeoTiffDecoder();
+  TerrainRaster? _terrainRaster;
+
+  late final OpenTopographyService _openTopographyService;
+
+  MemoryImage? _terrainImage;
+  GeoBound? _terrainBounds;
+
+  bool _isLoadingTerrain = false;
+  String? _terrainErrorMessage;
+  bool _showTerrainOverlay = false;
 
   NearbyStation? _selectedWeatherStation;
   WeatherObservations? _weatherObservations;
@@ -96,6 +112,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       clientId: widget.sentinelClientId,
       clientSecret: widget.sentinelClientSecret,
     );
+    _openTopographyService = OpenTopographyService();
 
     _loadLocationAndStations();
   }
@@ -105,6 +122,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     _stationService.dispose();
     _sentinelHubService.dispose();
     _mapController.dispose();
+    _openTopographyService.dispose();
     super.dispose();
   }
 
@@ -184,7 +202,10 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       if (!mounted) return;
       setState(() => _areaOfInterest = aoi);
 
-      await _loadSatelliteLayer(aoi, forceCatalogCheck: forceRefresh);
+      await Future.wait([
+        _loadTerrainLayer(aoi.bounds),
+        _loadSatelliteLayer(aoi, forceCatalogCheck: forceRefresh),
+      ]);
     } on LocationException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -406,6 +427,79 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     }
   }
 
+  Future<void> _loadTerrainLayer(GeoBound bounds) async {
+    if (!mounted) return;
+
+    setState(() {
+      _isLoadingTerrain = true;
+      _terrainErrorMessage = null;
+    });
+
+    try {
+      final download = await _openTopographyService.fetchDem(
+        bounds: bounds,
+        dataSet: TerrainDataSet.anadem,
+      );
+
+      final appDirectory = await getApplicationSupportDirectory();
+
+      final terrainDirectory = Directory(
+        '${appDirectory.path}/terrain',
+      );
+
+      await terrainDirectory.create(recursive: true);
+
+      final terrainFile = File(
+        '${terrainDirectory.path}/terrain_current.tif',
+      );
+
+      await terrainFile.writeAsBytes(
+        download.bytes,
+        flush: true,
+      );
+
+      final terrainRaster = _terrainDecoder.decode(
+        terrainFile.path,
+      );
+
+      final pngBytes = TerrainRenderer.render(terrainRaster);
+
+      final terrainImage = MemoryImage(pngBytes);
+
+      if (!mounted) return;
+
+      setState(() {
+        _terrainRaster = terrainRaster;
+        _terrainImage = terrainImage;
+        _terrainBounds = terrainRaster.bounds;
+      });
+
+      debugPrint(
+        '[Terrain] DTM cargado: '
+        '${terrainRaster.width}x${terrainRaster.height} | '
+        'mín=${terrainRaster.minElevation.toStringAsFixed(1)} m | '
+        'máx=${terrainRaster.maxElevation.toStringAsFixed(1)} m | '
+        'media=${terrainRaster.meanElevation.toStringAsFixed(1)} m',
+      );
+
+    } catch (e) {
+      debugPrint('[Terrain] Error: $e');
+
+      if (mounted) {
+        setState(() {
+          _terrainErrorMessage = e.toString();
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoadingTerrain = false;
+        });
+      }
+    }
+  }
+
+
 
   Future<void> _renderAndCacheAllIndices({
     required String cacheKey,
@@ -606,6 +700,23 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             ),
           ),
           const SizedBox(height: 12),
+          FloatingActionButton.small(
+            heroTag: 'toggleTerrain',
+            onPressed: _terrainImage == null
+              ? null
+              : () => setState(
+                  () => _showTerrainOverlay = !_showTerrainOverlay,
+              ),
+            tooltip: _showTerrainOverlay
+              ? 'Ocultar Relieve'
+              : 'Mostrar Relieve',
+            child: Icon(
+              _showTerrainOverlay
+                ? Icons.terrain
+                : Icons.terrain_outlined,
+            ),
+          ),
+          const SizedBox(height: 12,),
           if (_userLocation != null)
             FloatingActionButton(
               heroTag: 'mylocation',
@@ -760,11 +871,35 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                       LatLng(_activeBounds!.south, _activeBounds!.west),
                       LatLng(_activeBounds!.north, _activeBounds!.east),
                     ),
-                    opacity: 0.90,
+                    opacity: 1,
                     gaplessPlayback: true,
                   ),
                 ],
               ),
+
+            if (_showTerrainOverlay &&
+              _terrainImage != null &&
+              _terrainBounds != null)
+            OverlayImageLayer(
+              overlayImages: [
+                OverlayImage(
+                  imageProvider: _terrainImage!,
+                  bounds: LatLngBounds(
+                    LatLng(
+                      _terrainBounds!.south,
+                      _terrainBounds!.west,
+                    ),
+                    LatLng(
+                      _terrainBounds!.north,
+                      _terrainBounds!.east,
+                    ),
+                  ),
+                  opacity: 1,
+                  gaplessPlayback: true,
+                ),
+              ],
+            ),
+            
             if (_showCircles)
               CircleLayer(
                 circles: [

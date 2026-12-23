@@ -1,4 +1,3 @@
-
 /*
 Geo Models
   File location: ../lib/models/geo_models.dart
