@@ -1,12 +1,7 @@
 /*
 Weather Observations Models
-  File location: ../lib/models/weather_observations.dart
-  
-  Comments:
-
-  18 / 12 / 2026
-
-  Made by 'KIKI' 🌩️
+  File location: ../lib/models/weather_observation.dart
+  23 / 12 / 2026
 */
 
 enum WeatherProvider {
@@ -18,6 +13,8 @@ class WeatherObservations {
   final WeatherProvider provider;
 
   final DateTime observedAtUtc;
+
+  final DateTime? retrievedAtUtc;
 
   final double latitude;
   final double longitude;
@@ -36,6 +33,7 @@ class WeatherObservations {
     required this.observedAtUtc,
     required this.latitude,
     required this.longitude,
+    this.retrievedAtUtc,
     this.temperatureCelsius,
     this.humidityPercent,
     this.windSpeedMetersPerSecond,
@@ -43,6 +41,6 @@ class WeatherObservations {
     this.windGustMetersPerSecond,
     this.precipitationRateMmPerHour,
     this.precipitationTotalMm,
-    this.pressureHpa
+    this.pressureHpa,
   });
 }

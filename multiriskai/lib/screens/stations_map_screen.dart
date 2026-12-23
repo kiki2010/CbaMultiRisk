@@ -15,7 +15,6 @@ import 'package:path_provider/path_provider.dart';
 import '../models/geo_models.dart';
 import '../models/ndvi_models.dart';
 import '../models/station_models.dart';
-import '../models/weather_observation.dart';
 import '../services/aoi_service.dart';
 import '../services/geotiff_decoder.dart';
 import '../services/location_service.dart';
@@ -27,6 +26,7 @@ import '../services/station_service.dart';
 import '../services/open_topography_service.dart';
 import '../services/terrain_geotiff_decoder.dart';
 import '../services/terrain_renderer.dart';
+import '../services/observation_selector.dart';
 
 class StationsMapScreen extends StatefulWidget {
   final String apiKey;
@@ -70,8 +70,8 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   String? _terrainErrorMessage;
   bool _showTerrainOverlay = false;
 
-  NearbyStation? _selectedWeatherStation;
-  WeatherObservations? _weatherObservations;
+  StationObservationResult? _weather;
+
   AreaOfInterest? _areaOfInterest;
 
   String? _activeCacheKey;
@@ -132,7 +132,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       _errorMessage = null;
       _locationIssue = null;
       _indexErrorMessage = null;
-      _selectedWeatherStation = null;
+      _weather = null;
     });
 
     try {
@@ -149,50 +149,27 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       setState(() => _allStations = nearby);
 
       final selectedStations = _selectedStations;
-      final freshestStation = _stationService.selectFreshest(
+            final weather = await selectClosestObservation(
         stations: selectedStations,
+        fetch: (station) => _stationService.fetchCurrentObservations(
+          station: station,
+          forceRefresh: forceRefresh,
+        ),
       );
-
-      WeatherObservations? observation;
-      if (freshestStation != null) {
-        try {
-          observation = await _stationService.fetchCurrentObservations(
-            station: freshestStation,
-            forceRefresh: forceRefresh,
-          );
-
-          if (observation != null) {
-            debugPrint(
-              '[Weather] Obs UTC: ${observation.observedAtUtc} | '
-              '${observation.temperatureCelsius}°C | '
-              '${observation.humidityPercent}% | '
-              '${observation.windSpeedMetersPerSecond} m/s',
-            );
-          } else {
-            debugPrint('[Weather] La estación no devolvió observaciones.');
-          }
-        } catch (e) {
-          debugPrint('[Weather] Error consultando observaciones: $e');
-        }
-      }
-
       if (!mounted) return;
-      setState(() {
-        _selectedWeatherStation = freshestStation;
-        _weatherObservations = observation;
-      });
+      setState(() => _weather = weather);
 
-      if (freshestStation != null) {
-        debugPrint(
-          '[Weather] Estación seleccionada: '
-          '${freshestStation.station.name} (${freshestStation.station.id})',
-        );
-      } else {
-        debugPrint(
-          '[Weather] Ninguna de las estaciones seleccionadas tiene '
-          'una actualización dentro de los últimos 30 minutos.',
-        );
+      for (final error in weather.errors) {
+        debugPrint('[Weather] Error: ${redactSecrets(error)}');
       }
+      debugPrint(
+        '[Weather] ${weather.freshness.name} | '
+        'station=${weather.station?.station.id} | '
+        'fallback=${weather.usedFallback} | '
+        'observed=${weather.observation?.observedAtUtc} | '
+        'retrieved=${weather.observation?.retrievedAtUtc} | '
+        'age=${weather.age?.inMinutes} min',
+      );
 
       final aoi = _aoiService.build(
         userLat: location.latitude,
