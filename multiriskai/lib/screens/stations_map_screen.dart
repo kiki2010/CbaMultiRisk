@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:multiriskai/services/gpm_rain_service.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/geo_models.dart';
@@ -55,6 +56,11 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   final _geoTiffDecoder = GeoTiffDecoder();
   final _indexRenderer = NdviImageRenderer();
   final _satelliteCache = SatelliteCacheStore();
+
+  final _rainService = GpmRainService();
+  GpmRainLayer? _rain;
+  MemoryImage? _rainImage;
+  bool _showRain = true;
 
   late final StationService _stationService;
   late final SentinelHubService _sentinelHubService;
@@ -124,6 +130,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     _sentinelHubService.dispose();
     _mapController.dispose();
     _openTopographyService.dispose();
+    _rainService.dispose();
     super.dispose();
   }
 
@@ -181,6 +188,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       setState(() => _areaOfInterest = aoi);
 
       await Future.wait([
+        _loadRainLayer(aoi, location.latitude, location.longitude),
         _loadTerrainLayer(aoi.bounds),
         _loadSatelliteLayer(aoi, forceCatalogCheck: forceRefresh),
       ]);
@@ -411,7 +419,23 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     }
   }
 
-
+  Future<void> _loadRainLayer(AreaOfInterest aoi, double lat, double lon) async {
+    try {
+      final rain = await _rainService.load(latitude: lat, longitude: lon, bounds: aoi.bounds,
+      );
+      if (!mounted) return;
+      setState(() {
+        _rain = rain;
+        _rainImage = MemoryImage(rain.png);
+      });
+      debugPrint(
+        '[Rain] 24 h | acá=${rain.mmAtUser} mm | '
+        'máx zona=${rain.maxMm} mm | fin=${rain.endUtc}',
+      );
+    } catch (e) {
+      debugPrint('[Rain] Error: $e');
+    }
+  }
 
   Future<void> _renderAndCacheAllIndices({
     required String cacheKey,
@@ -629,6 +653,15 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             ),
           ),
           const SizedBox(height: 12,),
+          FloatingActionButton.small(
+            heroTag: 'toggleRain',
+            onPressed: _rain == null
+              ? null
+              : () => setState(() => _showRain = !_showRain),
+            tooltip: 'Lluvia 24 h: ${_rain?.mmAtUser ?? "-"} mm',
+            child: Icon(_showRain ? Icons.umbrella : Icons.umbrella_outlined),
+          ),
+          const SizedBox(height: 12,),
           if (_userLocation != null)
             FloatingActionButton(
               heroTag: 'mylocation',
@@ -811,6 +844,21 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                 ),
               ],
             ),
+
+            if (_showRain && _rain != null)
+              OverlayImageLayer(
+                overlayImages: [
+                  OverlayImage(
+                    imageProvider: _rainImage!,
+                    bounds: LatLngBounds(
+                      LatLng(_rain!.south, _rain!.west),
+                      LatLng(_rain!.north, _rain!.east),
+                    ),
+                    filterQuality: FilterQuality.none,
+                    gaplessPlayback: true,
+                  ),
+                ],
+            ),
             
             if (_showCircles)
               CircleLayer(
@@ -829,7 +877,8 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                       isNearest: identical(station, _nearestStation),
                     ),
                 ],
-              ),
+            ),
+            
             MarkerLayer(
               markers: [
                 Marker(
