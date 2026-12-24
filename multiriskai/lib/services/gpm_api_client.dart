@@ -226,7 +226,23 @@ class GpmApiClient {
     }
 
     return lastest;
-  } 
+  }
+
+  Future<List<int>> downloadFile(GpmFile file) async {
+    final headers = {..._headers(), 'Accept': '*/*'};
+
+    final response = await _client
+      .get(file.uri, headers: headers)
+      .timeout(timeout);
+
+    if (response.statusCode != 200) {
+      throw GpmApiException(
+        'Download failed: HTTP: ${response.statusCode}'
+      );
+    }
+
+    return response.bodyBytes;
+  }
 
   void close() {
     _client.close();

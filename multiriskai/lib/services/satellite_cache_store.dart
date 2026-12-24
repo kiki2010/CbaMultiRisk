@@ -226,6 +226,30 @@ class SatelliteCacheStore {
     return matches.isEmpty ? null : matches.first;
   }
 
+  SatelliteCacheEntry? getBestForAoi(
+    String aoiKey, {
+      required double goodFraction,
+    }) {
+      final matches = _entries.values
+        .where((e) =>
+          e.aoiKey == aoiKey &&
+          !e.isComposite &&
+          e.isUsable &&
+          e.evalscriptVersion == SentinelHubService.evalscriptVersion)
+        .toList()
+      ..sort((a, b) => b.acquisitionDateUtc.compareTo(a.acquisitionDateUtc));
+
+      if (matches.isEmpty) return null;
+
+      for (final entry in matches) {
+        if (entry.validFraction >= goodFraction) return entry;
+      }
+
+      return matches.reduce(
+        (a, b) => b.validFraction > a.validFraction ? b : a,
+      );
+    }
+
   SatelliteCacheEntry? getLatestCompositeForAoi(String aoiKey) {
     final matches = _entries.values
         .where(

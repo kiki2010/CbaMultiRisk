@@ -1,8 +1,8 @@
 /*
 Map + Stations + Satellite Screen
   File location: ../lib/screens/stations_map_screen.dart
-  Date: 23 / 12 / 2026
-  Comments: Agregadas alturas
+  Date: 24 / 12 / 2026
+  Comments: intentando arreglar problema de nvdi
   Made by 'Kiki' 💻
 */
 import 'dart:io';
@@ -47,6 +47,7 @@ class StationsMapScreen extends StatefulWidget {
 class _StationsMapScreenState extends State<StationsMapScreen> {
   static const int _rasterSize = 256;
   static const double _minValidAoiFraction = 0.25;
+  static const double _goodAoiFraction = 0.90;
 
   final _locationService = LocationService();
   final _mapController = MapController();
@@ -223,166 +224,102 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
     try {
       await _satelliteCache.init();
-
       final aoiKey = SatelliteCacheStore.buildAoiKey(aoi.bounds);
 
-      SatelliteCacheEntry? targetEntry =
-          _satelliteCache.getLatestUsableForAoi(aoiKey);
-
-      if (_satelliteCache.shouldCheckCatalog(
-        aoiKey,
-        force: forceCatalogCheck,
-      )) {
-        final swCatalog = Stopwatch()..start();
-
-        final now = DateTime.now().toUtc();
-        final from = now.subtract(const Duration(days: 30));
-
-        final acquisitions = await _sentinelHubService.searchAcquisitions(
-          bounds: aoi.bounds,
-          from: from,
-          to: now,
-        );
-
-        swCatalog.stop();
-
-        debugPrint(
-          '[Satellite] Catalog API: ${acquisitions.length} escenas '
-          'en ${swCatalog.elapsedMilliseconds} ms',
-        );
-
-        await _satelliteCache.markCatalogChecked(aoiKey);
-
-        acquisitions.sort((a, b) {
-          final cloudA = a.cloudCoverPercent ?? double.infinity;
-          final cloudB = b.cloudCoverPercent ?? double.infinity;
-
-          final cloudComparison = cloudA.compareTo(cloudB);
-
-          if (cloudComparison != 0) {
-            return cloudComparison;
-          }
-
-          return b.acquisitionDateUtc.compareTo(a.acquisitionDateUtc);
-        });
-
-        debugPrint('[Satellite] Orden de selección por nubosidad:');
-
-        for (final acq in acquisitions) {
-          debugPrint(
-            '  ${acq.acquisitionDateUtc.toIso8601String()} | '
-            'nubosidad: ${acq.cloudCoverPercent?.toStringAsFixed(1) ?? "N/D"}%',
-          );
-        }
-
-        for (final acq in acquisitions) {
-          final cacheKey = SatelliteCacheStore.buildCacheKey(
-            aoiKey: aoiKey,
-            acquisition: acq,
-            width: _rasterSize,
-            height: _rasterSize,
-            evalscriptVersion: SentinelHubService.evalscriptVersion,
+      if (_satelliteCache.shouldCheckCatalog(aoiKey, force: forceCatalogCheck)) {
+        try {
+          final now = DateTime.now().toUtc();
+          final acquisitions = await _sentinelHubService.searchAcquisitions(
+            bounds: aoi.bounds,
+            from: now.subtract(const Duration(days: 30)),
+            to: now,
           );
 
-          final existing = _satelliteCache.getEntry(cacheKey);
+          // De la más nueva a la más vieja
+          acquisitions.sort(
+            (a, b) => b.acquisitionDateUtc.compareTo(a.acquisitionDateUtc),
+          );
 
-          if (existing != null) {
-            if (existing.isUsable && existing.hasGeoTiff) {
-              targetEntry = existing;
+          for (final acq in acquisitions) {
+            final cacheKey = SatelliteCacheStore.buildCacheKey(
+              aoiKey: aoiKey,
+              acquisition: acq,
+              width: _rasterSize,
+              height: _rasterSize,
+              evalscriptVersion: SentinelHubService.evalscriptVersion,
+            );
 
-              debugPrint(
-                '[Satellite] Reutilizando mejor escena cacheada: '
-                '${acq.acquisitionDateUtc.toIso8601String()} | '
-                'nubosidad: ${acq.cloudCoverPercent?.toStringAsFixed(1) ?? "N/D"}%',
+            SatelliteCacheEntry? entry = _satelliteCache.getEntry(cacheKey);
+
+            if (entry == null) {
+              // Muy nublada: no vale la pena descargarla
+              if ((acq.cloudCoverPercent ?? 0) > 70) continue;
+
+              final bytes =
+                  await _sentinelHubService.fetchMultiIndexGeoTiffBytes(
+                bounds: aoi.bounds,
+                acquisitionDateUtc: acq.acquisitionDateUtc,
+                width: _rasterSize,
+                height: _rasterSize,
               );
 
-              break;
+              final decoded = _geoTiffDecoder.decodeMultiBand(
+                bytes: bytes,
+                bounds: aoi.bounds,
+                acquisitionDate: acq.acquisitionDateUtc,
+              );
+
+              final isUsable =
+                  decoded.isUsable(minValidFraction: _minValidAoiFraction);
+
+              entry = SatelliteCacheEntry(
+                cacheKey: cacheKey,
+                aoiKey: aoiKey,
+                acquisitionId: acq.id,
+                acquisitionDateUtc: acq.acquisitionDateUtc,
+                cachedAtUtc: DateTime.now().toUtc(),
+                width: decoded.width,
+                height: decoded.height,
+                evalscriptVersion: SentinelHubService.evalscriptVersion,
+                validFraction: decoded.validFraction,
+                isUsable: isUsable,
+                hasGeoTiff: isUsable,
+              );
+
+              if (isUsable) {
+                await _satelliteCache.saveGeoTiff(entry: entry, bytes: bytes);
+              } else {
+                await _satelliteCache.recordUnusableScene(entry);
+              }
             }
 
-            continue;
+            if (entry.isUsable &&
+                entry.hasGeoTiff &&
+                entry.validFraction >= _goodAoiFraction) {
+              break;
+            }
           }
 
-          final swDownload = Stopwatch()..start();
-
-          final geoTiffBytes =
-              await _sentinelHubService.fetchMultiIndexGeoTiffBytes(
-            bounds: aoi.bounds,
-            acquisitionDateUtc: acq.acquisitionDateUtc,
-            width: _rasterSize,
-            height: _rasterSize,
-          );
-
-          swDownload.stop();
-
-          final swDecode = Stopwatch()..start();
-
-          final decoded = _geoTiffDecoder.decodeMultiBand(
-            bytes: geoTiffBytes,
-            bounds: aoi.bounds,
-            acquisitionDate: acq.acquisitionDateUtc,
-          );
-
-          swDecode.stop();
-
-          final isUsable =
-              decoded.isUsable(minValidFraction: _minValidAoiFraction);
-
-          debugPrint(
-            '[Satellite] Escena: '
-            '${acq.acquisitionDateUtc.toIso8601String()} | '
-            'nubosidad=${acq.cloudCoverPercent?.toStringAsFixed(1) ?? "N/D"}% | '
-            'descarga=${swDownload.elapsedMilliseconds} ms | '
-            'decode=${swDecode.elapsedMilliseconds} ms | '
-            'válidos AOI=${(decoded.validFraction * 100).toStringAsFixed(1)}% | '
-            'usable=$isUsable',
-          );
-
-          final entry = SatelliteCacheEntry(
-            cacheKey: cacheKey,
-            aoiKey: aoiKey,
-            acquisitionId: acq.id,
-            acquisitionDateUtc: acq.acquisitionDateUtc,
-            cachedAtUtc: DateTime.now().toUtc(),
-            width: decoded.width,
-            height: decoded.height,
-            evalscriptVersion: SentinelHubService.evalscriptVersion,
-            validFraction: decoded.validFraction,
-            isUsable: isUsable,
-            hasGeoTiff: isUsable,
-          );
-
-          if (!isUsable) {
-            await _satelliteCache.recordUnusableScene(entry);
-            continue;
-          }
-
-          await _satelliteCache.saveGeoTiff(
-            entry: entry,
-            bytes: geoTiffBytes,
-          );
-
-          await _renderAndCacheAllIndices(
-            cacheKey: cacheKey,
-            decoded: decoded,
-          );
-
-          targetEntry = entry;
-
-          debugPrint(
-            '[Satellite] Mejor escena seleccionada: '
-            '${acq.acquisitionDateUtc.toIso8601String()}',
-          );
-
-          break;
+          await _satelliteCache.markCatalogChecked(aoiKey);
+        } catch (e) {
+          // Sin conexión u otro error: seguimos con lo que haya en caché
+          debugPrint('[Satellite] No se pudo actualizar: $e');
         }
       }
 
+      final targetEntry = _satelliteCache.getBestForAoi(
+        aoiKey,
+        goodFraction: _goodAoiFraction,
+      );
+
       if (targetEntry == null) {
-        throw Exception(
-          'No se encontraron escenas utilizables para esta zona '
-          'en los últimos 30 días.',
-        );
+        throw Exception('No hay escenas utilizables para esta zona.');
       }
+
+      debugPrint(
+        '[Satellite] Mostrando ${targetEntry.acquisitionDateUtc} | '
+        'válidos=${(targetEntry.validFraction * 100).toStringAsFixed(1)}%',
+      );
 
       await _loadImagesForEntry(targetEntry, aoi.bounds);
     } catch (e) {

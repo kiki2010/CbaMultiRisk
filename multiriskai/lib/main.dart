@@ -8,7 +8,10 @@ Main File 🫩✌️
 */
 
 import 'package:flutter/material.dart';
+
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:archive/archive.dart';
+
 import 'package:multiriskai/services/gpm_api_client.dart';
 
 import 'config/api_config.dart';
@@ -39,6 +42,17 @@ Future<void> main() async {
       debugPrint('[GPM TEST] $period -> ${file?.name ?? 'sin archivos'}');
       debugPrint('[GPM TEST] fin: ${file?.endUtc}');
       debugPrint('[GPM TEST] URL: ${file?.uri}');
+    }
+
+    final latest = GpmApiClient.latestOf(files, '30min');
+
+    if (latest != null) {
+      final bytes = await gpmClient.downloadFile(latest);
+      debugPrint('GPM TEST --> DESCARGANDOOOO ${bytes.length} bytes');
+
+      for (final entry in ZipDecoder().decodeBytes(bytes).files) {
+        debugPrint('[GPM TEST] ${entry.name} (${entry.size} bytes)');
+      }
     }
   } catch (e, stackTrace) {
     debugPrint('[GPM TEST] ERROR: $e');
