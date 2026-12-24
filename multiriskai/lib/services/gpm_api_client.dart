@@ -1,8 +1,7 @@
 /*
 GPM API Client
   File location: ../lib/services/gpm_api_client.dart
-  Date: 23 / 12 / 2026
-
+  Date: 24 / 12 / 2026 🎄
   NASA PPS - IMERG Early V07B GIS
   Made by 'Kiki' 🌧️
 */
@@ -52,33 +51,10 @@ class GpmApiClient {
     this.timeout = const Duration(seconds: 30),
   }) : _client = client ?? http.Client();
 
-  /// Builds the PPS text-directory URL for a specific month.
-  Uri _directoryUri(int year, int month) {
-    if (year < 1998 || year > 2100) {
-      throw const GpmApiException('Invalid year.');
-    }
+  static const String _filePrefix = '3B-HHR-E.MS.MRG.3IMERG.';
 
-    if (month < 1 || month > 12) {
-      throw const GpmApiException('Invalid month.');
-    }
+  static final RegExp _versionPattern = RegExp(r'\.V0[78][A-Z]?\.');
 
-    final monthString = month.toString().padLeft(2, '0');
-
-    return ApiConfig.gpmBaseUri.replace(
-      path: '/text/imerg/gis/early/$year/$monthString/*${ApiConfig.gpmVersion}*zip',
-    );
-  }
-
-  /// Builds the actual product directory URL.
-  Uri _productDirectoryUri(int year, int month) {
-    final monthString = month.toString().padLeft(2, '0');
-
-    return ApiConfig.gpmBaseUri.replace(
-      path: '/imerg/gis/early/$year/$monthString/',
-    );
-  }
-
-  /// PPS uses the registered email as both username and password.
   Map<String, String> _headers() {
     if (!ApiConfig.hasGpmCredentials) {
       throw const GpmApiException(
@@ -98,28 +74,67 @@ class GpmApiClient {
     };
   }
 
-  /// Retrieves and parses the files available for a given month.
   Future<List<GpmFile>> listFiles({
     required int year,
     required int month,
   }) async {
-    final directoryUri = _directoryUri(year, month);
-    final productDirectoryUri = _productDirectoryUri(year, month);
+    if (year < 1998 || year > 2100) {
+      throw const GpmApiException('Invalid year');
+    }
 
+    if (month < 1 || month > 12) {
+      throw const GpmApiException('Invalid month.');
+    }
+
+    final headers = _headers();
+
+    final monthString = month.toString().padLeft(2, '0');
+    final files = <String, GpmFile>{};
+
+    for (final subPath in ['$year/$monthString/', '']) {
+      final directoryUri = ApiConfig.gpmBaseUri.replace(
+        path: '/text${ApiConfig.gpmGisPath}/$subPath'
+      );
+
+      final body = await _getListing(directoryUri, headers);
+
+      for (final entry in body.split(RegExp(r'\s+'))) {
+        if (!entry.endsWith('.zip')) continue;
+
+        final name = entry.split('/').last;
+
+        if (!name.startsWith(_filePrefix)) continue;
+        if (!_versionPattern.hasMatch(name)) continue;
+
+        final file = _parseFile(name: name, uri: ApiConfig.gpmBaseUri.resolve(entry));
+
+        if (file != null && file.startUtc.year == year && file.startUtc.month == month) {
+          files[name] = file;
+        }
+      }
+    }
+
+    return files.values.toList()
+      ..sort((a, b) => a.startUtc.compareTo(b.startUtc));
+  }
+
+  Future<String> _getListing(
+    Uri uri,
+    Map<String, String> headers,
+  ) async {
     late final http.Response response;
 
     try {
       response = await _client
-          .get(
-            directoryUri,
-            headers: _headers(),
-          )
-          .timeout(timeout);
+        .get(uri, headers: headers)
+        .timeout(timeout);
     } on Exception catch (e) {
       throw GpmApiException(
-        'Could not connect to NASA PPS: $e',
+        'Could not connect to Nasa PPs: $e'
       );
     }
+
+    print('[GPM DEBUG] HTTP ${response.statusCode}: $uri');
 
     if (response.statusCode == 401 ||
         response.statusCode == 403) {
@@ -129,9 +144,7 @@ class GpmApiClient {
       );
     }
 
-    if (response.statusCode == 404) {
-      return [];
-    }
+    if (response.statusCode == 404) return '';
 
     if (response.statusCode != 200) {
       throw GpmApiException(
@@ -144,59 +157,18 @@ class GpmApiClient {
       allowMalformed: true,
     ).trim();
 
-    if (body.isEmpty) return [];
-
     if (body.startsWith('<')) {
       throw const GpmApiException(
         'Unexpected HTML response from PPS.',
       );
     }
 
-    final files = <GpmFile>[];
-    final seenNames = <String>{};
-
-    for (final line in body.split(RegExp(r'\s+'))) {
-      final entry = line.trim();
-
-      if (entry.isEmpty) continue;
-
-      final name = Uri.decodeComponent(
-        entry.split('/').last,
-      );
-
-      if (!name.endsWith('.zip')) continue;
-
-      if (!name.contains('.${ApiConfig.gpmVersion}.')) {
-        continue;
-      }
-
-      if (!name.startsWith('3B-HHR-E.MS.MRG.3IMERG.')) {
-        continue;
-      }
-
-      if (!seenNames.add(name)) continue;
-
-      final parsed = _parseFile(
-        name: name,
-        directoryUri: productDirectoryUri,
-      );
-
-      if (parsed != null) {
-        files.add(parsed);
-      }
-    }
-
-    files.sort(
-      (a, b) => a.startUtc.compareTo(b.startUtc),
-    );
-
-    return files;
+    return body;
   }
 
-  /// Extracts temporal information from an IMERG filename.
   GpmFile? _parseFile({
     required String name,
-    required Uri directoryUri,
+    required Uri uri,
   }) {
     final match = RegExp(
       r'3IMERG\.(\d{8})-S(\d{6})-E(\d{6})\.',
@@ -215,14 +187,12 @@ class GpmApiClient {
       endUtc = endUtc.add(const Duration(days: 1));
     }
 
-    final period = _getAccumulationPeriod(name);
-
     return GpmFile(
       name: name,
-      uri: directoryUri.resolve(name),
+      uri: uri,
       startUtc: startUtc,
       endUtc: endUtc,
-      accumulationPeriod: period,
+      accumulationPeriod: _getAccumulationPeriod(name),
     );
   }
 
@@ -244,6 +214,19 @@ class GpmApiClient {
 
     return 'unknown';
   }
+
+  static GpmFile? latestOf(List<GpmFile> files, String period) {
+    GpmFile? lastest;
+
+    for (final file in files) {
+      if (file.accumulationPeriod != period) continue;
+      if (lastest == null || file.endUtc.isAfter(lastest.endUtc)) {
+        lastest = file;
+      }
+    }
+
+    return lastest;
+  } 
 
   void close() {
     _client.close();

@@ -1,7 +1,7 @@
 /*
 Main File 🫩✌️
   File location: ../lib/main.dart
-  Date: 22 / 12 / 2026
+  Date: 23 / 12 / 2026
 
   It's not as fun as it seems. It's just settings.
   Made by 'Kiki' 👩‍💻🧙‍♂️
@@ -21,21 +21,31 @@ Future<void> main() async {
 
   final gpmClient = GpmApiClient();
 
+  debugPrint('GPM TEST --> Iniciando consulta');
+
   try {
     final now = DateTime.now().toUtc();
+
+    debugPrint('GPM TEST --> Fecha UTC $now');
+    debugPrint('[GPM TEST] Enviando solicitud a NASA PPS...');
 
     final files = await gpmClient.listFiles(year: now.year, month: now.month);
     
     debugPrint('GPM: ${files.length} archivos encontrados');
 
-    for (final file in files.take(10)) {
-      debugPrint(file.toString());
-      debugPrint('URL: ${file.uri}');
+    for (final period in ['30min', '3hr', '1day']) {
+      final file = GpmApiClient.latestOf(files, period);
+
+      debugPrint('[GPM TEST] $period -> ${file?.name ?? 'sin archivos'}');
+      debugPrint('[GPM TEST] fin: ${file?.endUtc}');
+      debugPrint('[GPM TEST] URL: ${file?.uri}');
     }
-  } catch (e) {
-    debugPrint('Error GPM: $e');
+  } catch (e, stackTrace) {
+    debugPrint('[GPM TEST] ERROR: $e');
+    debugPrint('[GPM TEST] $stackTrace');
   } finally {
     gpmClient.close();
+    debugPrint('[GPM TEST] Cliente cerrado');
   }
 
   debugPrint(
