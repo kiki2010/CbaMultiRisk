@@ -8,7 +8,6 @@ import '../models/weather_observation.dart';
 
 enum ObservationFreshness { recent, delayed, stale, unavailable }
 
-/// Labels only: they never reject an observation.
 ObservationFreshness classifyAge(Duration? age) {
   if (age == null) return ObservationFreshness.unavailable;
   if (age <= const Duration(minutes: 30)) return ObservationFreshness.recent;

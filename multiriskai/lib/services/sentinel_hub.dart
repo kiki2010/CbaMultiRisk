@@ -196,7 +196,6 @@ function evaluatePixel(samples, scenes) {
     var ndmi = safeNormalizedDiff(sample.B08, sample.B11);
     var ndwi = safeNormalizedDiff(sample.B03, sample.B08);
 
-    // Las tres bandas deben ser válidas en la misma observación.
     if (
       !isFinite(ndvi) ||
       !isFinite(ndmi) ||

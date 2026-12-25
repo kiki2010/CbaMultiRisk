@@ -29,7 +29,6 @@ class TerrainRenderer {
       for (int x = 0; x < raster.width; x++) {
         final index = y * raster.width + x;
 
-        // NoData: píxel transparente.
         if (raster.validPixels[index] == 0) {
           image.setPixelRgba(x, y, 0, 0, 0, 0);
           continue;
@@ -58,7 +57,6 @@ class TerrainRenderer {
     return Uint8List.fromList(img.encodePng(image));
   }
 
-  /// Paleta hipsométrica: verde → amarillo → naranja → marrón.
   static (int, int, int) _hypsometricColor(double value) {
     const stops = [
       (0.00, 34, 100, 65),

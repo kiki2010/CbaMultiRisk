@@ -1,8 +1,8 @@
 /*
 Map + Stations + Satellite Screen
   File location: ../lib/screens/stations_map_screen.dart
-  Date: 24 / 12 / 2026
-  Comments: intentando arreglar problema de nvdi
+  Date: 25 / 12 / 2026
+
   Made by 'Kiki' 💻
 */
 import 'dart:io';
@@ -28,8 +28,6 @@ import '../services/open_topography_service.dart';
 import '../services/terrain_geotiff_decoder.dart';
 import '../services/terrain_renderer.dart';
 import '../services/observation_selector.dart';
-import '../services/smap_soil_moisture_service.dart';
-import '../models/smap_models.dart';
 
 class StationsMapScreen extends StatefulWidget {
   final String apiKey;
@@ -58,15 +56,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   final _geoTiffDecoder = GeoTiffDecoder();
   final _indexRenderer = NdviImageRenderer();
   final _satelliteCache = SatelliteCacheStore();
-
-  final _smapService = SmapSoilMoistureService();
-  bool _isTestingSmap = false;
-
-  List<SmapRaster> _smapSurface = [];
-  List<SmapRaster> _smapRootzone = [];
-
-  bool _isLoadingSmap = false;
-  String? _smapErrorMessage;
 
   final _rainService = GpmRainService();
   GpmRainLayer? _rain;
@@ -142,94 +131,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     _mapController.dispose();
     _openTopographyService.dispose();
     _rainService.dispose();
-    _smapService.dispose();
     super.dispose();
-  }
-
-  Future<void> _testSmap() async {
-    if (_isTestingSmap) return;
-
-    setState(() {
-      _isTestingSmap = true;
-    });
-
-    try {
-      await _smapService.testNasaConnection();
-      debugPrint('[SMAP] Prueba finalizada.');
-    } catch (e, stackTrace) {
-      debugPrint('[SMAP] ERROR: $e');
-      debugPrint('$stackTrace');
-    } finally {
-      if (mounted) {
-        setState(() => _isTestingSmap = false);
-      }
-    }
-  }
-  
-  Future<void> _loadSmapLayer(GeoBound bounds) async {
-    if (_isLoadingSmap) return;
-
-    setState(() {
-      _isLoadingSmap = true;
-      _smapErrorMessage = null;
-    });
-
-    try {
-      debugPrint('[SMAP] Iniciando carga de ambas variables...');
-
-      final result = await _smapService.loadBoth(
-        bounds: bounds,
-      );
-
-      if (!mounted) return;
-
-      setState(() {
-        _smapSurface = result.surface;
-        _smapRootzone = result.rootzone;
-      });
-
-      debugPrint(
-        '[SMAP] Superficie: ${result.surface.length} rasters | '
-        'Raíz: ${result.rootzone.length} rasters',
-      );
-
-      for (final raster in result.surface) {
-        debugPrint(
-          '[SMAP] Superficie ${raster.granuleId}: '
-          '${raster.validPixels.length} píxeles válidos',
-        );
-      }
-
-      debugPrint('[SMAP] Decodificación y guardado finalizados.');
-
-      debugPrint(
-        '[SMAP] Raíz: ${result.rootzone.length} rasters | '
-        'Píxeles válidos totales: '
-        '${result.rootzone.fold<int>(
-          0,
-          (total, raster) => total + raster.validPixels.length,
-        )}',
-      );
-
-      debugPrint('[SMAP] Saliendo de _loadSmapLayer().');
-    } catch (e, stackTrace) {
-      debugPrint('[SMAP] Error al cargar: $e');
-      debugPrint('$stackTrace');
-
-      if (mounted) {
-        setState(() {
-          _smapErrorMessage = e.toString();
-        });
-      }
-    } finally {
-      debugPrint('[SMAP] Ejecutando finally.');
-
-      if (mounted) {
-        setState(() {
-          _isLoadingSmap = false;
-        });
-      }
-    }
   }
 
   Future<void> _loadLocationAndStations({bool forceRefresh = false}) async {
@@ -255,7 +157,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       setState(() => _allStations = nearby);
 
       final selectedStations = _selectedStations;
-            final weather = await selectClosestObservation(
+      final weather = await selectClosestObservation(
         stations: selectedStations,
         fetch: (station) => _stationService.fetchCurrentObservations(
           station: station,
@@ -289,7 +191,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
         _loadRainLayer(aoi, location.latitude, location.longitude),
         _loadTerrainLayer(aoi.bounds),
         _loadSatelliteLayer(aoi, forceCatalogCheck: forceRefresh),
-        _loadSmapLayer(aoi.bounds),
       ]);
     } on LocationException catch (e) {
       if (!mounted) return;
@@ -342,7 +243,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             to: now,
           );
 
-          // De la más nueva a la más vieja
           acquisitions.sort(
             (a, b) => b.acquisitionDateUtc.compareTo(a.acquisitionDateUtc),
           );
@@ -359,7 +259,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             SatelliteCacheEntry? entry = _satelliteCache.getEntry(cacheKey);
 
             if (entry == null) {
-              // Muy nublada: no vale la pena descargarla
               if ((acq.cloudCoverPercent ?? 0) > 70) continue;
 
               final bytes =
@@ -409,7 +308,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
           await _satelliteCache.markCatalogChecked(aoiKey);
         } catch (e) {
-          // Sin conexión u otro error: seguimos con lo que haya en caché
           debugPrint('[Satellite] No se pudo actualizar: $e');
         }
       }
@@ -500,7 +398,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
         'máx=${terrainRaster.maxElevation.toStringAsFixed(1)} m | '
         'media=${terrainRaster.meanElevation.toStringAsFixed(1)} m',
       );
-
     } catch (e) {
       debugPrint('[Terrain] Error: $e');
 
@@ -518,9 +415,16 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     }
   }
 
-  Future<void> _loadRainLayer(AreaOfInterest aoi, double lat, double lon) async {
+  Future<void> _loadRainLayer(
+    AreaOfInterest aoi,
+    double lat,
+    double lon,
+  ) async {
     try {
-      final rain = await _rainService.load(latitude: lat, longitude: lon, bounds: aoi.bounds,
+      final rain = await _rainService.load(
+        latitude: lat,
+        longitude: lon,
+        bounds: aoi.bounds,
       );
       if (!mounted) return;
       setState(() {
@@ -738,42 +642,29 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
           FloatingActionButton.small(
             heroTag: 'toggleTerrain',
             onPressed: _terrainImage == null
-              ? null
-              : () => setState(
-                  () => _showTerrainOverlay = !_showTerrainOverlay,
-              ),
+                ? null
+                : () => setState(
+                      () => _showTerrainOverlay = !_showTerrainOverlay,
+                    ),
             tooltip: _showTerrainOverlay
-              ? 'Ocultar Relieve'
-              : 'Mostrar Relieve',
+                ? 'Ocultar Relieve'
+                : 'Mostrar Relieve',
             child: Icon(
               _showTerrainOverlay
-                ? Icons.terrain
-                : Icons.terrain_outlined,
+                  ? Icons.terrain
+                  : Icons.terrain_outlined,
             ),
           ),
-          const SizedBox(height: 12,),
+          const SizedBox(height: 12),
           FloatingActionButton.small(
             heroTag: 'toggleRain',
             onPressed: _rain == null
-              ? null
-              : () => setState(() => _showRain = !_showRain),
+                ? null
+                : () => setState(() => _showRain = !_showRain),
             tooltip: 'Lluvia 24 h: ${_rain?.mmAtUser ?? "-"} mm',
             child: Icon(_showRain ? Icons.umbrella : Icons.umbrella_outlined),
           ),
-          const SizedBox(height: 12,),
-          FloatingActionButton.small(
-            heroTag: 'testSmap',
-            onPressed: _isTestingSmap ? null : _testSmap,
-            tooltip: 'probar NASA SMAP',
-            child: _isTestingSmap
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.science),
-          ),
-          const SizedBox(height: 12,),
+          const SizedBox(height: 12),
           if (_userLocation != null)
             FloatingActionButton(
               heroTag: 'mylocation',
@@ -859,8 +750,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             _selectedIndex = index;
             _indexErrorMessage = null;
           });
-
-          // Si todavía no hay imágenes en memoria para el AOI, cargarlas.
+          
           if (!_memoryImages.containsKey(index) && _areaOfInterest != null) {
             _loadSatelliteLayer(_areaOfInterest!);
           }
@@ -933,30 +823,28 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                   ),
                 ],
               ),
-
             if (_showTerrainOverlay &&
-              _terrainImage != null &&
-              _terrainBounds != null)
-            OverlayImageLayer(
-              overlayImages: [
-                OverlayImage(
-                  imageProvider: _terrainImage!,
-                  bounds: LatLngBounds(
-                    LatLng(
-                      _terrainBounds!.south,
-                      _terrainBounds!.west,
+                _terrainImage != null &&
+                _terrainBounds != null)
+              OverlayImageLayer(
+                overlayImages: [
+                  OverlayImage(
+                    imageProvider: _terrainImage!,
+                    bounds: LatLngBounds(
+                      LatLng(
+                        _terrainBounds!.south,
+                        _terrainBounds!.west,
+                      ),
+                      LatLng(
+                        _terrainBounds!.north,
+                        _terrainBounds!.east,
+                      ),
                     ),
-                    LatLng(
-                      _terrainBounds!.north,
-                      _terrainBounds!.east,
-                    ),
+                    opacity: 1,
+                    gaplessPlayback: true,
                   ),
-                  opacity: 1,
-                  gaplessPlayback: true,
-                ),
-              ],
-            ),
-
+                ],
+              ),
             if (_showRain && _rain != null)
               OverlayImageLayer(
                 overlayImages: [
@@ -970,8 +858,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                     gaplessPlayback: true,
                   ),
                 ],
-            ),
-            
+              ),
             if (_showCircles)
               CircleLayer(
                 circles: [
@@ -989,8 +876,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                       isNearest: identical(station, _nearestStation),
                     ),
                 ],
-            ),
-            
+              ),
             MarkerLayer(
               markers: [
                 Marker(
