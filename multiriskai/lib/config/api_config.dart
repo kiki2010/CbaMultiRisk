@@ -46,4 +46,21 @@ class ApiConfig {
   static String get gpmPpsEmail => dotenv.env['GPM_PPS_EMAIL']?.trim().toLowerCase() ?? '';
 
   static bool get hasGpmCredentials => gpmPpsEmail.isNotEmpty;
+
+  // NASA SMAP L4 ☆*: .｡. o(≧▽≦)o .｡.:*☆
+  static const String smapProductId = 'SPL4SMAU';
+  static const String smapProductVersion = '008';
+  static const String smapConceptId = 'C3480440639-NSIDC_CPRD';
+
+  static const String smapHarmonyBaseUrl = 'https://harmony.earthdata.nasa.gov';
+
+  static Uri get smapRangesetUri => Uri.parse(
+    '$smapHarmonyBaseUrl/$smapConceptId/'
+    'ogc-api-coverages/1.0.0/collections/'
+    'parameter_vars/coverage/rangeset',
+  );
+
+  static String get nasaEarthdataToken => dotenv.env['NASA_EARTHDATA_TOKEN']?.trim() ?? '';
+
+  static bool get hasSmapCredentials => nasaEarthdataToken.isNotEmpty;
 }

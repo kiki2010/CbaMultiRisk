@@ -28,6 +28,8 @@ import '../services/open_topography_service.dart';
 import '../services/terrain_geotiff_decoder.dart';
 import '../services/terrain_renderer.dart';
 import '../services/observation_selector.dart';
+import '../services/smap_soil_moisture_service.dart';
+import '../models/smap_models.dart';
 
 class StationsMapScreen extends StatefulWidget {
   final String apiKey;
@@ -56,6 +58,15 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   final _geoTiffDecoder = GeoTiffDecoder();
   final _indexRenderer = NdviImageRenderer();
   final _satelliteCache = SatelliteCacheStore();
+
+  final _smapService = SmapSoilMoistureService();
+  bool _isTestingSmap = false;
+
+  List<SmapRaster> _smapSurface = [];
+  List<SmapRaster> _smapRootzone = [];
+
+  bool _isLoadingSmap = false;
+  String? _smapErrorMessage;
 
   final _rainService = GpmRainService();
   GpmRainLayer? _rain;
@@ -131,7 +142,94 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     _mapController.dispose();
     _openTopographyService.dispose();
     _rainService.dispose();
+    _smapService.dispose();
     super.dispose();
+  }
+
+  Future<void> _testSmap() async {
+    if (_isTestingSmap) return;
+
+    setState(() {
+      _isTestingSmap = true;
+    });
+
+    try {
+      await _smapService.testNasaConnection();
+      debugPrint('[SMAP] Prueba finalizada.');
+    } catch (e, stackTrace) {
+      debugPrint('[SMAP] ERROR: $e');
+      debugPrint('$stackTrace');
+    } finally {
+      if (mounted) {
+        setState(() => _isTestingSmap = false);
+      }
+    }
+  }
+  
+  Future<void> _loadSmapLayer(GeoBound bounds) async {
+    if (_isLoadingSmap) return;
+
+    setState(() {
+      _isLoadingSmap = true;
+      _smapErrorMessage = null;
+    });
+
+    try {
+      debugPrint('[SMAP] Iniciando carga de ambas variables...');
+
+      final result = await _smapService.loadBoth(
+        bounds: bounds,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _smapSurface = result.surface;
+        _smapRootzone = result.rootzone;
+      });
+
+      debugPrint(
+        '[SMAP] Superficie: ${result.surface.length} rasters | '
+        'Raíz: ${result.rootzone.length} rasters',
+      );
+
+      for (final raster in result.surface) {
+        debugPrint(
+          '[SMAP] Superficie ${raster.granuleId}: '
+          '${raster.validPixels.length} píxeles válidos',
+        );
+      }
+
+      debugPrint('[SMAP] Decodificación y guardado finalizados.');
+
+      debugPrint(
+        '[SMAP] Raíz: ${result.rootzone.length} rasters | '
+        'Píxeles válidos totales: '
+        '${result.rootzone.fold<int>(
+          0,
+          (total, raster) => total + raster.validPixels.length,
+        )}',
+      );
+
+      debugPrint('[SMAP] Saliendo de _loadSmapLayer().');
+    } catch (e, stackTrace) {
+      debugPrint('[SMAP] Error al cargar: $e');
+      debugPrint('$stackTrace');
+
+      if (mounted) {
+        setState(() {
+          _smapErrorMessage = e.toString();
+        });
+      }
+    } finally {
+      debugPrint('[SMAP] Ejecutando finally.');
+
+      if (mounted) {
+        setState(() {
+          _isLoadingSmap = false;
+        });
+      }
+    }
   }
 
   Future<void> _loadLocationAndStations({bool forceRefresh = false}) async {
@@ -191,6 +289,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
         _loadRainLayer(aoi, location.latitude, location.longitude),
         _loadTerrainLayer(aoi.bounds),
         _loadSatelliteLayer(aoi, forceCatalogCheck: forceRefresh),
+        _loadSmapLayer(aoi.bounds),
       ]);
     } on LocationException catch (e) {
       if (!mounted) return;
@@ -660,6 +759,19 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               : () => setState(() => _showRain = !_showRain),
             tooltip: 'Lluvia 24 h: ${_rain?.mmAtUser ?? "-"} mm',
             child: Icon(_showRain ? Icons.umbrella : Icons.umbrella_outlined),
+          ),
+          const SizedBox(height: 12,),
+          FloatingActionButton.small(
+            heroTag: 'testSmap',
+            onPressed: _isTestingSmap ? null : _testSmap,
+            tooltip: 'probar NASA SMAP',
+            child: _isTestingSmap
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.science),
           ),
           const SizedBox(height: 12,),
           if (_userLocation != null)
