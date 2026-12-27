@@ -8,8 +8,8 @@ GeoTiff Decoder (Multi-band + Temporal Composite)
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
-import '../models/geo_models.dart';
-import '../models/ndvi_models.dart';
+import '../../models/geo/geo_models.dart';
+import '../../models/satellite/spectral_index_models.dart';
 
 class DecodedMultiIndex {
   final Map<SpectralIndexType, SpectralIndexRaster> rasters;

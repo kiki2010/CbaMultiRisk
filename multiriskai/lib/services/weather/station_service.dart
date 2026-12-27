@@ -18,10 +18,10 @@ import 'package:http/http.dart' as http;
 
 // MODELS AND SERVICES o((>ω< ))o
 
-import '../models/station_models.dart';
-import '../models/weather_observation.dart';
-import 'geo_utils.dart';
-import 'secret_redactor.dart';
+import '../../models/weather/station_models.dart';
+import '../../models/weather/weather_observation.dart';
+import '../shared/geo_utils.dart';
+import '../shared/secret_redactor.dart';
 import 'wu_observation_parser.dart';
 
 class StationException implements Exception {

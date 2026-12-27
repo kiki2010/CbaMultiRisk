@@ -13,9 +13,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../models/geo_models.dart';
-import '../models/ndvi_models.dart';
-import 'sentinel_hub.dart';
+import '../../models/geo/geo_models.dart';
+import '../../models/satellite/spectral_index_models.dart';
+import 'sentinel/sentinel_hub.dart';
 
 class SatelliteCacheEntry {
   final String cacheKey;

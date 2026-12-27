@@ -2,10 +2,10 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:multiriskai/models/geo_models.dart';
-import 'package:multiriskai/models/station_models.dart';
-import 'package:multiriskai/services/aoi_service.dart';
-import 'package:multiriskai/services/geo_utils.dart';
+import 'package:multiriskai/models/geo/geo_models.dart';
+import 'package:multiriskai/models/weather/station_models.dart';
+import 'package:multiriskai/services/shared/aoi_service.dart';
+import 'package:multiriskai/services/shared/geo_utils.dart';
 
 const _userLat = -31.424;
 const _userLon = -64.497;

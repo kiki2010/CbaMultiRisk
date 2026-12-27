@@ -10,7 +10,7 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
-import '../models/ndvi_models.dart';
+import '../../../models/satellite/spectral_index_models.dart';
 
 typedef _ColorStop = (double, (int, int, int));
 

@@ -3,8 +3,8 @@ Weather Underground Observation Parser (current + history)
   File location: ../lib/services/wu_observation_parser.dart
   23 / 12 / 2026
 */
-import '../models/station_models.dart';
-import '../models/weather_observation.dart';
+import '../../models/weather/station_models.dart';
+import '../../models/weather/weather_observation.dart';
 
 WeatherObservations? parseLatestObservation(
   Map<String, dynamic> json,

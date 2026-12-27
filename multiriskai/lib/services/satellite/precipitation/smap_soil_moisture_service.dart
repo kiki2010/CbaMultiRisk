@@ -5,10 +5,10 @@ SMAP Soil Moisture Service
   Made by ki - 🦋🐛
 */
 
-import '../models/geo_models.dart';
-import '../models/smap_models.dart';
-import 'smap_api_client.dart';
-import 'smap_geotiff_decoder.dart';
+import '../../../models/geo/geo_models.dart';
+import '../../../models/satellite/smap_models.dart';
+import '../../satellite/smap/smap_api_client.dart';
+import '../../satellite/smap/smap_geotiff_decoder.dart';
 
 class SmapSoilMoistureService {
   SmapSoilMoistureService({

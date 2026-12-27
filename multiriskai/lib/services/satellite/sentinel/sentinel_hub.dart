@@ -12,8 +12,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
-import '../config/api_config.dart';
-import '../models/geo_models.dart';
+import '../../../config/api_config.dart';
+import '../../../models/geo/geo_models.dart';
 
 class SentinelAcquisition {
   final String id;

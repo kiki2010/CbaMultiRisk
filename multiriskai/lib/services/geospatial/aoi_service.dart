@@ -10,9 +10,9 @@ import 'dart:math' as math;
 
 import 'package:latlong2/latlong.dart';
 
-import '../models/geo_models.dart';
-import '../models/station_models.dart';
-import 'geo_utils.dart';
+import '../../models/geo/geo_models.dart';
+import '../../models/weather/station_models.dart';
+import '../../services/shared/geo_utils.dart';
 
 typedef _Pt = ({double x, double y});
 

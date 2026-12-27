@@ -6,7 +6,7 @@ Geo Models
   Made by 'Kiki' 🫪
 */
 
-import 'station_models.dart';
+import '../weather/station_models.dart';
 import 'package:latlong2/latlong.dart';
 
 class CoverageCircle {

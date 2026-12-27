@@ -9,7 +9,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
-import '../models/geo_models.dart';
+import '../../../models/geo/geo_models.dart';
 import 'gpm_api_client.dart';
 
 class GpmRainLayer {

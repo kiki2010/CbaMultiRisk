@@ -10,7 +10,7 @@ import 'dart:convert';
 import 'dart:io' show zlib;
 import 'dart:typed_data';
 
-import '../models/smap_models.dart';
+import '../../../models/satellite/smap_models.dart';
 
 class SmapDecodeException implements Exception {
   final String message;

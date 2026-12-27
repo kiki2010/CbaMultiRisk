@@ -12,7 +12,7 @@ import 'dart:typed_data';
 import 'package:flutter/cupertino.dart';
 import 'package:http/http.dart' as http;
 
-import '../config/api_config.dart';
+import '../../../config/api_config.dart';
 
 class SmapApiException implements Exception {
   final String message;

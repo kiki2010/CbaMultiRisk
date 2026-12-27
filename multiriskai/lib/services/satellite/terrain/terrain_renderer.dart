@@ -11,7 +11,7 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
-import '../services/terrain_geotiff_decoder.dart';
+import 'terrain_geotiff_decoder.dart';
 
 class TerrainRenderer {
   static Uint8List render(TerrainRaster raster) {

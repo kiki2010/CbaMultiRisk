@@ -2,7 +2,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:multiriskai/services/terrain_geotiff_decoder.dart';
+import 'package:multiriskai/services/satellite/terrain/terrain_geotiff_decoder.dart';
 
 void main() {
   test('Decodifica el GeoTIFF ANADEM', () {

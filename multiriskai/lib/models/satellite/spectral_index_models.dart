@@ -8,7 +8,7 @@ Spectral Index Models + Temporal Composite
 
 import 'dart:typed_data';
 
-import 'geo_models.dart';
+import '../geo/geo_models.dart';
 
 enum SpectralIndexType {
   ndvi,

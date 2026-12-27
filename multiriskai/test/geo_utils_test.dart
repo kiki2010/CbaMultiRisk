@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:multiriskai/services/geo_utils.dart';
+import 'package:multiriskai/services/shared/geo_utils.dart';
 
 void main() {
   const lat0 = -31.4241;

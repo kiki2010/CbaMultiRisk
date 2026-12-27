@@ -3,8 +3,8 @@ Closest Station Observation Selector
   File location: ../lib/services/observation_selector.dart
   23 / 12 / 2026
 */
-import '../models/station_models.dart';
-import '../models/weather_observation.dart';
+import '../../models/weather/station_models.dart';
+import '../../models/weather/weather_observation.dart';
 
 enum ObservationFreshness { recent, delayed, stale, unavailable }
 

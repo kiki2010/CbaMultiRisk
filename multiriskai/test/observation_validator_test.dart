@@ -1,8 +1,8 @@
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../lib/models/weather_observation.dart';
-import '../lib/services/observation_validator.dart';
+import '../lib/models/weather/weather_observation.dart';
+import '../lib/services/weather/observation_validator.dart';
 
 void main() {
   const validator = ObservationValidator();

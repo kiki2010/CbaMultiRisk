@@ -13,9 +13,9 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
-import '../config/api_config.dart';
-import '../models/geo_models.dart';
-import 'secret_redactor.dart';
+import '../../../config/api_config.dart';
+import '../../../models/geo/geo_models.dart';
+import '../../shared/secret_redactor.dart';
 
 enum TerrainDataSet {
   anadem('ANADEM'),

@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:multiriskai/models/geo_models.dart';
-import 'package:multiriskai/services/open_topography_service.dart';
+import 'package:multiriskai/models/geo/geo_models.dart';
+import 'package:multiriskai/services/satellite/terrain/open_topography_service.dart';
 
 void main() {
   test('descarga un DTM ANADEM real', () async {

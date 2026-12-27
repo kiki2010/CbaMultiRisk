@@ -6,7 +6,7 @@ Observation Validator
 
   MADE BY KIKI :P
 */
-import '../models/weather_observation.dart';
+import '../../models/weather/weather_observation.dart';
 
 class ObservationValidator {
   static const Duration defaultMaxAge = Duration(minutes: 30);
