@@ -47,6 +47,9 @@ class StationsMapScreen extends StatefulWidget {
 
 class _StationsMapScreenState extends State<StationsMapScreen> {
   static const int _rasterSize = 256;
+  static const double _indexOpacityOverTerrain = 0.6;
+  static const double _rainOpacityOverLayers = 0.6;
+
   static const double _minValidAoiFraction = 0.25;
   static const double _goodAoiFraction = 0.90;
   static const List<double> _radiusOptionsKm = [5, 15, 25, 50];
@@ -77,6 +80,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   bool _isLoadingTerrain = false;
   String? _terrainErrorMessage;
   bool _showTerrainOverlay = false;
+  bool _terrainHiddenByUser = false;
 
   String? _activeCacheKey;
   DateTime? _activeAcquisitionDate;
@@ -366,7 +370,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   }
 
   Future<void> _loadTerrainLayer(GeoBound bounds) async {
-    if (!mounted) return;
+    if (!mounted || _isLoadingTerrain) return;
 
     setState(() {
       _isLoadingTerrain = true;
@@ -380,20 +384,13 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       );
 
       final appDirectory = await getApplicationSupportDirectory();
-      final terrainDirectory = Directory(
-        '${appDirectory.path}/terrain',
-      );
-
+      final terrainDirectory = Directory('${appDirectory.path}/terrain');
       await terrainDirectory.create(recursive: true);
 
       final terrainFile = File(
         '${terrainDirectory.path}/terrain_current.tif',
       );
-
-      await terrainFile.writeAsBytes(
-        download.bytes,
-        flush: true,
-      );
+      await terrainFile.writeAsBytes(download.bytes, flush: true);
 
       final terrainRaster = _terrainDecoder.decode(terrainFile.path);
       final terrainImage = MemoryImage(
@@ -403,8 +400,10 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       if (!mounted) return;
 
       setState(() {
+        _terrainRaster = terrainRaster;
         _terrainImage = terrainImage;
         _terrainBounds = terrainRaster.bounds;
+        _showTerrainOverlay = !_terrainHiddenByUser;
       });
 
       debugPrint(
@@ -415,18 +414,15 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
         'media=${terrainRaster.meanElevation.toStringAsFixed(1)} m',
       );
     } catch (e) {
-      debugPrint('[Terrain] Error: $e');
+      final message = redactSecrets(e.toString());
+      debugPrint('[Terrain] Error: $message');
 
       if (mounted) {
-        setState(() {
-          _terrainErrorMessage = e.toString();
-        });
+        setState(() => _terrainErrorMessage = message);
       }
     } finally {
       if (mounted) {
-        setState(() {
-          _isLoadingTerrain = false;
-        });
+        setState(() => _isLoadingTerrain = false);
       }
     }
   }
@@ -630,7 +626,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
         title: const Text('Estaciones + satelites'),
         actions: [
           IconButton(
-            onPressed: _isLoading || _isLoadingIndex
+            onPressed: _isLoading || _isLoadingIndex || _isLoadingTerrain
                 ? null
                 : () => _loadLocationAndStations(forceRefresh: true),
             icon: const Icon(Icons.refresh),
@@ -677,9 +673,10 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             heroTag: 'toggleTerrain',
             onPressed: _terrainImage == null
                 ? null
-                : () => setState(
-                      () => _showTerrainOverlay = !_showTerrainOverlay,
-                    ),
+                : () => setState(() {
+                      _showTerrainOverlay = !_showTerrainOverlay;
+                      _terrainHiddenByUser = !_showTerrainOverlay;
+                    }),
             tooltip: _showTerrainOverlay
                 ? 'Ocultar Relieve'
                 : 'Mostrar Relieve',
@@ -882,24 +879,54 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             ),
           ),
 
-        if (_indexErrorMessage != null)
           Positioned(
-            left: 12,
-            right: 12,
-            top: 60,
-            child: Card(
-              color: Theme.of(context).colorScheme.errorContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text(
-                  'Error al obtener $activeIndexName:\n$_indexErrorMessage',
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onErrorContainer,
+          left: 12,
+          right: 12,
+          top: 60,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (_isLoadingTerrain)
+                const Chip(label: Text('Cargando relieve...'))
+              else if (_showTerrainOverlay && _terrainRaster != null)
+                Chip(
+                  label: Text(
+                    'Relieve: ${_terrainRaster!.minElevation.round()}–'
+                    '${_terrainRaster!.maxElevation.round()} m',
                   ),
                 ),
-              ),
-            ),
+              if (_indexErrorMessage != null)
+                Card(
+                  color: Theme.of(context).colorScheme.errorContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(
+                      'Error al obtener $activeIndexName:\n'
+                      '$_indexErrorMessage',
+                    ),
+                  ),
+                ),
+              if (_terrainErrorMessage != null)
+                Card(
+                  color: Theme.of(context).colorScheme.errorContainer,
+                  child: ListTile(
+                    title: const Text('Error al obtener el relieve'),
+                    subtitle: Text(
+                      redactSecrets(_terrainErrorMessage!),
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: TextButton(
+                      onPressed: _areaOfInterest == null
+                          ? null
+                          : () => _loadTerrainLayer(_areaOfInterest!.bounds),
+                      child: const Text('Reintentar'),
+                    ),
+                  ),
+                ),
+            ],
           ),
+        ),
 
         if (_errorMessage != null ||
             (!_isLoading && visibleStations.isEmpty))
@@ -950,9 +977,26 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
           urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
           userAgentPackageName: 'com.example.multiriskai',
         ),
+        if (_showTerrainOverlay &&
+            _terrainImage != null &&
+            _terrainBounds != null)
+          OverlayImageLayer(
+            key: const ValueKey('terrainLayer'),
+            overlayImages: [
+              OverlayImage(
+                imageProvider: _terrainImage!,
+                bounds: LatLngBounds(
+                  LatLng(_terrainBounds!.south, _terrainBounds!.west),
+                  LatLng(_terrainBounds!.north, _terrainBounds!.east),
+                ),
+                gaplessPlayback: true,
+              ),
+            ],
+          ),
 
         if (_showOverlay && activeImage != null && _activeBounds != null)
           OverlayImageLayer(
+            key: const ValueKey('indexLayer'),
             overlayImages: [
               OverlayImage(
                 imageProvider: activeImage,
@@ -960,30 +1004,9 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                   LatLng(_activeBounds!.south, _activeBounds!.west),
                   LatLng(_activeBounds!.north, _activeBounds!.east),
                 ),
-                opacity: 1,
-                gaplessPlayback: true,
-              ),
-            ],
-          ),
-
-        if (_showTerrainOverlay &&
-            _terrainImage != null &&
-            _terrainBounds != null)
-          OverlayImageLayer(
-            overlayImages: [
-              OverlayImage(
-                imageProvider: _terrainImage!,
-                bounds: LatLngBounds(
-                  LatLng(
-                    _terrainBounds!.south,
-                    _terrainBounds!.west,
-                  ),
-                  LatLng(
-                    _terrainBounds!.north,
-                    _terrainBounds!.east,
-                  ),
-                ),
-                opacity: 1,
+                opacity: _showTerrainOverlay && _terrainImage != null
+                    ? _indexOpacityOverTerrain
+                    : 1,
                 gaplessPlayback: true,
               ),
             ],
@@ -991,6 +1014,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
         if (_showRain && _rain != null)
           OverlayImageLayer(
+            key: const ValueKey('rainLayer'),
             overlayImages: [
               OverlayImage(
                 imageProvider: _rainImage!,
@@ -998,57 +1022,15 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                   LatLng(_rain!.south, _rain!.west),
                   LatLng(_rain!.north, _rain!.east),
                 ),
+                opacity: (_showTerrainOverlay && _terrainImage != null) ||
+                        (_showOverlay && activeImage != null)
+                    ? _rainOpacityOverLayers
+                    : 1,
                 filterQuality: FilterQuality.none,
                 gaplessPlayback: true,
               ),
             ],
           ),
-
-        if (_showCircles)
-          CircleLayer(
-            circles: [
-              CircleMarker(
-                point: userPoint,
-                radius: _selectedRadiusKm * 1000,
-                useRadiusInMeter: true,
-                color: Colors.teal.withAlpha(30),
-                borderColor: Colors.teal,
-                borderStrokeWidth: 2,
-              ),
-              for (final station in selectedStations)
-                _buildCoverageCircle(
-                  station,
-                  isNearest: identical(station, _nearestStation),
-                ),
-            ],
-          ),
-
-        MarkerLayer(
-          markers: [
-            Marker(
-              point: userPoint,
-              width: 40,
-              height: 40,
-              child: const Icon(
-                Icons.person_pin_circle,
-                color: Colors.blue,
-                size: 40,
-              ),
-            ),
-            ...otherVisibleStations.map(
-              (station) => _buildStationMarker(
-                station,
-                isSelected: false,
-              ),
-            ),
-            ...selectedStations.map(
-              (station) => _buildStationMarker(
-                station,
-                isSelected: true,
-              ),
-            ),
-          ],
-        ),
       ],
     );
   }
