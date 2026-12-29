@@ -4,6 +4,7 @@ Fire Result Model
 
 Made by K1K1
 */
+import '../fwi_state.dart';
 
 // Clasificación de riesgo final
 enum FireRiskLevel {
@@ -40,8 +41,11 @@ class FireRiskResult {
   final List<String> warnings;
   final List<String> explanations;
 
+  final FwiState? resumeState;
+
   const FireRiskResult({
     this.fwi,
+    this.resumeState,
     this.warnings = const [],
     this.explanations = const [],
     required this.level,

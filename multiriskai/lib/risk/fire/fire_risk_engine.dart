@@ -6,11 +6,16 @@ import 'fire_risk_classifier.dart';
 import 'fire_risk_model.dart';
 import 'fire_satellite_analyzer.dart';
 import 'fwi_calculator.dart';
+import 'fwi_state.dart';
 import 'models/fire_risk_input.dart';
 import 'models/fire_risk_result.dart';
 
 class FireRiskEngine {
   static const int recommendedHistoryDays = 30;
+
+  static const int dcWarmupDays = 60;
+  static const int maxGapDays = 3;
+  static const double rainInvalidatesImageMm = 10;
 
   final FwiCalculator calculator;
   final FireSatelliteAnalyzer analyzer;
@@ -24,17 +29,28 @@ class FireRiskEngine {
     this.classifier = const FireRiskClassifier(),
   }) : calculator = calculator ?? FwiCalculator();
 
-  FireRiskResult? evaluate(
-    FireRiskInput input, {
-    FwiMoistureCodes initialCodes = FwiMoistureCodes.standardStart,
-  }) {
-    final days = _latestConsecutiveDays(input);
-    if (days.isEmpty) return null;
+  FireRiskResult? evaluate(FireRiskInput input, {FwiState? previousState}) {
+    final history = _onePerDay(input);
+    if (history.isEmpty) return null;
 
-    var codes = initialCodes;
+    final age = input.evaluatedAtUtc.difference(history.last.observedAtUtc);
+    if (age > const Duration(hours: 48)) return null;
+
+    var state = previousState;
+    var days = <FireWeatherDailyRecord>[];
+    if (state != null) {
+      final from = state.day;
+      days = history.where((r) => r.day.isAfter(from)).toList();
+      if (days.isEmpty || !_isLinked(from, days)) state = null;
+    }
+    if (state == null) days = _latestChain(history);
+
+    var codes = state?.codes ?? FwiMoistureCodes.standardStart;
+    var beforeLast = codes;
     late FwiDailyResult daily;
     try {
       for (final day in days) {
+        beforeLast = codes;
         daily = calculator.calculateDaily(
           weather: day,
           previous: codes,
@@ -46,7 +62,43 @@ class FireRiskEngine {
       return null;
     }
 
-    final satellite = analyzer.analyze(input);
+    final total = (state?.accumulatedDays ?? 0) + days.length;
+    var missing = 0;
+    var last = state?.day;
+    for (final r in days) {
+      if (last != null) missing += r.day.difference(last).inDays - 1;
+      last = r.day;
+    }
+
+    final resume = FwiState(
+      day: days.length > 1
+          ? days[days.length - 2].day
+          : state?.day ?? days.last.day.subtract(const Duration(days: 1)),
+      codes: beforeLast,
+      accumulatedDays: total - 1,
+    );
+
+    var satellite = analyzer.analyze(input);
+    final imageWarnings = <String>[];
+    final acquired = input.spectralAcquiredAtUtc;
+    if (satellite.available && acquired != null) {
+      final imageDay =
+          DateTime.utc(acquired.year, acquired.month, acquired.day);
+      final rain = history
+          .where((r) => r.day.isAfter(imageDay))
+          .fold(0.0, (sum, r) => sum + r.precipitation24hMm);
+      if (rain >= rainInvalidatesImageMm) {
+        satellite = FireSatelliteAnalysis(warnings: [
+          'Satelite no usado: llovio ${rain.toStringAsFixed(1)} mm '
+              'despues de la imagen.',
+        ]);
+      } else if (history.first.day.difference(imageDay).inDays > 1) {
+        imageWarnings.add(
+          'No hay datos para verificar toda la lluvia posterior a la imagen.',
+        );
+      }
+    }
+
     final weather = model.weatherScore(daily.fwi);
     final score = model.combine(
       weatherScore: weather,
@@ -55,7 +107,7 @@ class FireRiskEngine {
     );
 
     final coverage =
-        (days.length / recommendedHistoryDays).clamp(0.0, 1.0).toDouble();
+        (total / recommendedHistoryDays).clamp(0.0, 1.0).toDouble();
     final satelliteCoverage =
         satellite.available ? satellite.validFraction : 0.0;
 
@@ -63,6 +115,7 @@ class FireRiskEngine {
       level: classifier.classify(score),
       score: score,
       fwi: daily.fwi,
+      resumeState: resume,
       confidence: (coverage + satelliteCoverage) / 2,
       evaluatedAtUtc: input.evaluatedAtUtc,
       components: [
@@ -84,9 +137,11 @@ class FireRiskEngine {
         ),
       ],
       warnings: [
-        if (days.length < recommendedHistoryDays)
-          'FWI calculado con ${days.length} dias de historial.',
+        if (total < dcWarmupDays)
+          'FWI con $total dias acumulados: el DC aun depende del valor inicial.',
+        if (missing > 0) 'Faltan $missing dias intermedios de clima.',
         ...satellite.warnings,
+        ...imageWarnings,
       ],
       explanations: [
         'FWI ${daily.fwi.toStringAsFixed(1)}.',
@@ -95,23 +150,33 @@ class FireRiskEngine {
     );
   }
 
-  List<FireWeatherDailyRecord> _latestConsecutiveDays(FireRiskInput input) {
+  List<FireWeatherDailyRecord> _onePerDay(FireRiskInput input) {
     final sorted = input.fwiWeatherHistory
         .where((r) => !r.observedAtUtc.isAfter(input.evaluatedAtUtc))
         .toList()
-      ..sort((a, b) => a.day.compareTo(b.day));
-    if (sorted.isEmpty) return const [];
+      ..sort((a, b) => a.observedAtUtc.compareTo(b.observedAtUtc));
+    final byDay = {for (final r in sorted) r.day: r};
+    return byDay.values.toList()..sort((a, b) => a.day.compareTo(b.day));
+  }
 
-    final age = input.evaluatedAtUtc.difference(sorted.last.observedAtUtc);
-    if (age > const Duration(hours: 48)) return const [];
-
-    final result = [sorted.last];
-    for (var i = sorted.length - 2; i >= 0; i--) {
-      final gap = result.last.day.difference(sorted[i].day).inDays;
-      if (gap == 0) continue;
-      if (gap != 1) break;
-      result.add(sorted[i]);
+  bool _isLinked(DateTime from, List<FireWeatherDailyRecord> days) {
+    var last = from;
+    for (final r in days) {
+      if (r.day.difference(last).inDays > maxGapDays) return false;
+      last = r.day;
     }
-    return result.reversed.toList();
+    return true;
+  }
+
+  List<FireWeatherDailyRecord> _latestChain(
+    List<FireWeatherDailyRecord> history,
+  ) {
+    var start = history.length - 1;
+    while (start > 0 &&
+        history[start].day.difference(history[start - 1].day).inDays <=
+            maxGapDays) {
+      start--;
+    }
+    return history.sublist(start);
   }
 }
