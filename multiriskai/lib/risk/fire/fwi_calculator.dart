@@ -43,7 +43,7 @@ class FwiCalculator {
     required FwiMoistureCodes previous,
     required double latitude, 
   }) {
-    if (latitude < -90 || latitude > 90) {
+    if (!latitude.isFinite || latitude < -90 || latitude > 90) {
       throw ArgumentError('Latitud fuera de rango');
     }
 
@@ -103,7 +103,7 @@ class FwiCalculator {
       moistureCode = 43.43 * (5.6348 - math.log(moistureAfterRain));
     }
 
-    return math.max(0, moistureCode + dryingRate);
+    return math.max(0, moistureCode + dryingRate).toDouble();
   }
 
   double _dmcDayLength(double latitude, int month) {
@@ -215,7 +215,7 @@ class FwiCalculator {
       droughtCode = math.max(0, adjustedDrought);
     }
 
-    return math.max(0, droughtCode + potentialEvapotranspiration,);
+    return math.max(0, droughtCode + potentialEvapotranspiration).toDouble();
   }
 
   double _dcDayLength(double latitude, int month) {
