@@ -6,18 +6,15 @@ MultiRisk AI --> Fire Risk Engine
 
 MADE BY KIKI! 🖥️
 */
-
 import '../../../models/weather/weather_observation.dart';
 import '../../../models/satellite/spectral_index_models.dart';
 
 class FireWeatherDailyRecord {
   final DateTime observedAtUtc;
-
   final double temperatureCelsius;
   final double relativeHumidityPercent;
   final double windSpeedKmh;
   final double precipitation24hMm;
-
   final DateTime? localDate;
 
   DateTime get day =>
@@ -49,20 +46,14 @@ class NdmiHistorySample {
 
 class FireRiskInput {
   final DateTime evaluatedAtUtc;
-
   final double latitude;
   final double longitude;
-
   final WeatherObservations? currentWeather;
-
   final List<FireWeatherDailyRecord> fwiWeatherHistory;
-
-  final TemporalSpectralComposite? spectralComposite;
+  final Map<SpectralIndexType, SpectralIndexRaster>? spectralRasters;
   final DateTime? spectralAcquiredAtUtc;
   final List<NdmiHistorySample> ndmiHistory;
-
   final SpectralIndexRaster? nbrRaster;
-
   final double? gpmPrecipitation24hMm;
   final DateTime? gpmAcquiredAtUtc;
   final double? gpmValidFraction;
@@ -73,7 +64,7 @@ class FireRiskInput {
     required this.longitude,
     this.currentWeather,
     this.fwiWeatherHistory = const [],
-    this.spectralComposite,
+    this.spectralRasters,
     this.spectralAcquiredAtUtc,
     this.ndmiHistory = const [],
     this.nbrRaster,

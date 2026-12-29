@@ -1,10 +1,11 @@
 /*
-Map + Stations + Satellite Screen
+Map + Stations + Satellite + Risk Screen
   File location: ../lib/screens/stations_map_screen.dart
-  Date: 26 / 12 / 2026
+  Date: 29 / 12 / 2026
 
   Made by 'Kiki' 💻
 */
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -29,14 +30,9 @@ import '../services/weather/station_service.dart';
 import '../services/satellite/terrain/terrain_geotiff_decoder.dart';
 import '../services/satellite/terrain/terrain_renderer.dart';
 
-// Fire Risk (。﹏。*)
-import '../risk/fire/models/fire_risk_result.dart';
-
 // Widgets ~(￣▽￣)~*
+import '../widgets/fire_risk_panel.dart';
 import '../widgets/layers_sheet.dart';
-import '../widgets/map_legend.dart';
-import '../widgets/risk_indicator.dart';
-import '../widgets/weather_strip.dart';
 
 class StationsMapScreen extends StatefulWidget {
   final String apiKey;
@@ -62,7 +58,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   static const double _minValidAoiFraction = 0.25;
   static const double _goodAoiFraction = 0.90;
   static const List<double> _radiusOptionsKm = [5, 15, 25, 50];
-  
 
   // Servicios para reutilizar
   final _locationService = LocationService();
@@ -95,6 +90,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   DateTime? _activeAcquisitionDate;
   GeoBound? _activeBounds;
   final Map<SpectralIndexType, MemoryImage> _memoryImages = {};
+  Map<SpectralIndexType, SpectralIndexRaster>? _rasters; // para el riesgo
 
   bool _isLoadingIndex = false;
   String? _indexErrorMessage;
@@ -106,7 +102,8 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   AreaOfInterest? _areaOfInterest;
   StationObservationResult? _weather;
 
-  NearbyStation? get _nearestStation => _allStations.isEmpty ? null : _allStations.first;
+  NearbyStation? get _nearestStation =>
+      _allStations.isEmpty ? null : _allStations.first;
 
   List<NearbyStation> get _selectedStations => _allStations.take(2).toList();
 
@@ -198,9 +195,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     } on StationException catch (e) {
       if (!mounted) return;
 
-      debugPrint(
-        '[StationsMap] ${e.message} | ${e.technicalDetail ?? ""}',
-      );
+      debugPrint('[StationsMap] ${e.message} | ${e.technicalDetail ?? ""}');
       setState(() {
         _errorMessage = e.message;
         _allStations = const [];
@@ -324,10 +319,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               );
 
               if (isUsable) {
-                await _satelliteCache.saveGeoTiff(
-                  entry: entry,
-                  bytes: bytes,
-                );
+                await _satelliteCache.saveGeoTiff(entry: entry, bytes: bytes);
               } else {
                 await _satelliteCache.recordUnusableScene(entry);
               }
@@ -361,19 +353,26 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       );
 
       await _loadImagesForEntry(targetEntry, aoi.bounds);
+
+      // Rasters para el cálculo de riesgo
+      final bytes =
+          await _satelliteCache.readGeoTiffBytes(targetEntry.cacheKey);
+      if (bytes != null && mounted) {
+        final decoded = _geoTiffDecoder.decodeMultiBand(
+          bytes: bytes,
+          bounds: aoi.bounds,
+          acquisitionDate: targetEntry.acquisitionDateUtc,
+        );
+        setState(() => _rasters = Map.from(decoded.rasters));
+      }
     } catch (e) {
       if (!mounted) return;
 
-      setState(() {
-        _indexErrorMessage = e.toString();
-      });
-
-      debugPrint('[SpectralIndex] Error: $e');
+      setState(() => _indexErrorMessage = redactSecrets(e.toString()));
+      debugPrint('[SpectralIndex] Error: ${redactSecrets(e.toString())}');
     } finally {
       if (mounted) {
-        setState(() {
-          _isLoadingIndex = false;
-        });
+        setState(() => _isLoadingIndex = false);
       }
     }
   }
@@ -396,15 +395,11 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       final terrainDirectory = Directory('${appDirectory.path}/terrain');
       await terrainDirectory.create(recursive: true);
 
-      final terrainFile = File(
-        '${terrainDirectory.path}/terrain_current.tif',
-      );
+      final terrainFile = File('${terrainDirectory.path}/terrain_current.tif');
       await terrainFile.writeAsBytes(download.bytes, flush: true);
 
       final terrainRaster = _terrainDecoder.decode(terrainFile.path);
-      final terrainImage = MemoryImage(
-        TerrainRenderer.render(terrainRaster),
-      );
+      final terrainImage = MemoryImage(TerrainRenderer.render(terrainRaster));
 
       if (!mounted) return;
 
@@ -460,7 +455,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
         'máx zona=${rain.maxMm} mm | fin=${rain.endUtc}',
       );
     } catch (e) {
-      debugPrint('[Rain] Error: $e');
+      debugPrint('[Rain] Error: ${redactSecrets(e.toString())}');
     }
   }
 
@@ -508,8 +503,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     SatelliteCacheEntry entry,
     GeoBound bounds,
   ) async {
-    final isAlreadyActive =
-        _activeCacheKey == entry.cacheKey &&
+    final isAlreadyActive = _activeCacheKey == entry.cacheKey &&
         _memoryImages.length == GeoTiffDecoder.bandOrder.length;
 
     if (isAlreadyActive) {
@@ -626,13 +620,52 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     );
   }
 
+  // Menú de capas (índice, radio y visibilidad)
+  void _openLayers() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => LayersSheet<SpectralIndexType, double>(
+        indexOptions: const {
+          SpectralIndexType.ndvi: 'NDVI',
+          SpectralIndexType.ndmi: 'NDMI',
+          SpectralIndexType.ndwi: 'NDWI',
+        },
+        selectedIndex: _selectedIndex,
+        radiusOptions: _radiusOptionsKm,
+        selectedRadius: _selectedRadiusKm,
+        showIndex: _showOverlay,
+        showTerrain: _showTerrainOverlay,
+        showRain: _showRain,
+        showCircles: _showCircles,
+        onIndexChanged: (index) {
+          setState(() {
+            _selectedIndex = index;
+            _indexErrorMessage = null;
+          });
+          if (!_memoryImages.containsKey(index) && _areaOfInterest != null) {
+            _loadSatelliteLayer(_areaOfInterest!);
+          }
+        },
+        onRadiusChanged: (v) => setState(() => _selectedRadiusKm = v),
+        onShowIndexChanged: (v) => setState(() => _showOverlay = v),
+        onShowTerrainChanged: (v) => setState(() {
+          _showTerrainOverlay = v;
+          _terrainHiddenByUser = !v;
+        }),
+        onShowRainChanged: (v) => setState(() => _showRain = v),
+        onShowCirclesChanged: (v) => setState(() => _showCircles = v),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final hasActiveImage = _memoryImages[_selectedIndex] != null;
+    final location = _userLocation;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Estaciones + satelites'),
+        title: const Text('MultiRisk'),
         actions: [
           IconButton(
             onPressed: _isLoading || _isLoadingIndex || _isLoadingTerrain
@@ -643,162 +676,45 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          _buildRadiusBar(),
-          _buildIndexSelector(),
-          Expanded(
-            child: _buildContent(),
-          ),
-        ],
-      ),
-      floatingActionButton: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FloatingActionButton(
-            heroTag: 'toggleSpectralIndex',
-            mini: true,
-            onPressed: !hasActiveImage
-                ? null
-                : () => setState(() => _showOverlay = !_showOverlay),
-            tooltip: _showOverlay
-                ? 'Ocultar ${_selectedIndex.name.toUpperCase()}'
-                : 'Mostrar ${_selectedIndex.name.toUpperCase()}',
-            child: Icon(
-              _showOverlay ? Icons.layers : Icons.layers_outlined,
+      body: _buildContent(),
+      // Referencias + riesgos + clima
+      bottomNavigationBar: location == null
+          ? null
+          : FireRiskPanel(
+              apiKey: widget.apiKey,
+              sentinel: _sentinelHubService,
+              stations: _selectedStations,
+              latitude: location.latitude,
+              longitude: location.longitude,
+              selectedIndex: _selectedIndex,
+              observation: _weather?.observation,
+              rasters: _rasters,
+              bounds: _activeBounds,
+              acquiredAtUtc: _activeAcquisitionDate,
             ),
-          ),
-          const SizedBox(height: 12),
-          FloatingActionButton.small(
-            heroTag: 'toggleCircles',
-            onPressed: () => setState(() => _showCircles = !_showCircles),
-            tooltip: _showCircles ? 'Ocultar círculos' : 'Mostrar círculos',
-            child: Icon(
-              _showCircles ? Icons.visibility_off : Icons.visibility,
-            ),
-          ),
-          const SizedBox(height: 12),
-          FloatingActionButton.small(
-            heroTag: 'toggleTerrain',
-            onPressed: _terrainImage == null
-                ? null
-                : () => setState(() {
-                      _showTerrainOverlay = !_showTerrainOverlay;
-                      _terrainHiddenByUser = !_showTerrainOverlay;
-                    }),
-            tooltip: _showTerrainOverlay
-                ? 'Ocultar Relieve'
-                : 'Mostrar Relieve',
-            child: Icon(
-              _showTerrainOverlay
-                  ? Icons.terrain
-                  : Icons.terrain_outlined,
-            ),
-          ),
-          const SizedBox(height: 12),
-          FloatingActionButton.small(
-            heroTag: 'toggleRain',
-            onPressed: _rain == null
-                ? null
-                : () => setState(() => _showRain = !_showRain),
-            tooltip: 'Lluvia 24 h: ${_rain?.mmAtUser ?? "-"} mm',
-            child: Icon(
-              _showRain ? Icons.umbrella : Icons.umbrella_outlined,
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (_userLocation != null)
-            FloatingActionButton(
-              heroTag: 'mylocation',
-              onPressed: () {
-                _mapController.move(
-                  LatLng(
-                    _userLocation!.latitude,
-                    _userLocation!.longitude,
-                  ),
-                  11.5,
-                );
-              },
-              tooltip: 'Centrar en mi ubicación',
-              child: const Icon(Icons.my_location),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRadiusBar() {
-    return Material(
-      elevation: 1,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          children: [
-            const Text('Radio: '),
-            const SizedBox(width: 4),
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: _radiusOptionsKm.map((km) {
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text('${km.toInt()} km'),
-                        selected: _selectedRadiusKm == km,
-                        onSelected: (selected) {
-                          if (!selected || _selectedRadiusKm == km) return;
-                          setState(() => _selectedRadiusKm = km);
-                        },
-                      ),
-                    );
-                  }).toList(),
+      floatingActionButton: location == null
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FloatingActionButton.small(
+                  heroTag: 'layers',
+                  onPressed: _openLayers,
+                  tooltip: 'Capas',
+                  child: const Icon(Icons.layers),
                 ),
-              ),
+                const SizedBox(height: 8),
+                FloatingActionButton.small(
+                  heroTag: 'mylocation',
+                  onPressed: () => _mapController.move(
+                    LatLng(location.latitude, location.longitude),
+                    11.5,
+                  ),
+                  tooltip: 'Centrar en mi ubicación',
+                  child: const Icon(Icons.my_location),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // Cambia el índice mostrado; solo vuelve a cargar Sentinel si falta en memoria.
-  Widget _buildIndexSelector() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: SegmentedButton<SpectralIndexType>(
-        segments: const [
-          ButtonSegment<SpectralIndexType>(
-            value: SpectralIndexType.ndvi,
-            label: Text('NDVI'),
-            icon: Icon(Icons.eco),
-          ),
-          ButtonSegment<SpectralIndexType>(
-            value: SpectralIndexType.ndmi,
-            label: Text('NDMI'),
-            icon: Icon(Icons.water_drop),
-          ),
-          ButtonSegment<SpectralIndexType>(
-            value: SpectralIndexType.ndwi,
-            label: Text('NDWI'),
-            icon: Icon(Icons.water),
-          ),
-        ],
-        selected: {_selectedIndex},
-        onSelectionChanged: (selection) {
-          final index = selection.first;
-          if (index == _selectedIndex) return;
-
-          setState(() {
-            _selectedIndex = index;
-            _indexErrorMessage = null;
-          });
-
-          if (!_memoryImages.containsKey(index) && _areaOfInterest != null) {
-            _loadSatelliteLayer(_areaOfInterest!);
-          }
-        },
-      ),
     );
   }
 
@@ -845,12 +761,10 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       children: [
         _buildMap(
           userPoint: userPoint,
-          visibleStations: visibleStations,
           selectedStations: selectedStations,
           otherVisibleStations: otherVisibleStations,
           activeImage: activeImage,
         ),
-
         if (_isLoading || _isLoadingIndex)
           const Positioned(
             top: 0,
@@ -858,7 +772,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             right: 0,
             child: LinearProgressIndicator(),
           ),
-
         if (_isLoadingIndex)
           Positioned(
             top: 12,
@@ -887,8 +800,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               ),
             ),
           ),
-
-          Positioned(
+        Positioned(
           left: 12,
           right: 12,
           top: 60,
@@ -912,6 +824,8 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                     child: Text(
                       'Error al obtener $activeIndexName:\n'
                       '$_indexErrorMessage',
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ),
@@ -921,7 +835,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                   child: ListTile(
                     title: const Text('Error al obtener el relieve'),
                     subtitle: Text(
-                      redactSecrets(_terrainErrorMessage!),
+                      _terrainErrorMessage!,
                       maxLines: 4,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -936,12 +850,10 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
             ],
           ),
         ),
-
-        if (_errorMessage != null ||
-            (!_isLoading && visibleStations.isEmpty))
+        if (_errorMessage != null || (!_isLoading && visibleStations.isEmpty))
           Positioned(
             left: 12,
-            right: 12,
+            right: 64, // deja libres los botones
             bottom: 16,
             child: Card(
               child: Padding(
@@ -970,7 +882,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
   Widget _buildMap({
     required LatLng userPoint,
-    required List<NearbyStation> visibleStations,
     required List<NearbyStation> selectedStations,
     required Iterable<NearbyStation> otherVisibleStations,
     required MemoryImage? activeImage,
@@ -1002,7 +913,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               ),
             ],
           ),
-
         if (_showOverlay && activeImage != null && _activeBounds != null)
           OverlayImageLayer(
             key: const ValueKey('indexLayer'),
@@ -1020,7 +930,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               ),
             ],
           ),
-
         if (_showRain && _rain != null)
           OverlayImageLayer(
             key: const ValueKey('rainLayer'),
@@ -1040,10 +949,28 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               ),
             ],
           ),
+        if (_showCircles)
+          CircleLayer(
+            circles: [
+              for (final s in selectedStations)
+                _buildCoverageCircle(
+                  s,
+                  isNearest: s.station.id == _nearestStation?.station.id,
+                ),
+            ],
+          ),
+        MarkerLayer(
+          markers: [
+            for (final s in otherVisibleStations)
+              _buildStationMarker(s, isSelected: false),
+            for (final s in selectedStations)
+              _buildStationMarker(s, isSelected: true),
+          ],
+        ),
       ],
     );
   }
-  
+
   Marker _buildStationMarker(
     NearbyStation item, {
     required bool isSelected,
@@ -1105,18 +1032,14 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
           children: [
             const Icon(Icons.location_off, size: 48),
             const SizedBox(height: 12),
-            Text(
-              _errorMessage!,
-              textAlign: TextAlign.center,
-            ),
+            Text(_errorMessage!, textAlign: TextAlign.center),
             const SizedBox(height: 16),
             if (_locationIssue == LocationIssue.serviceDisabled)
               FilledButton(
                 onPressed: () => _locationService.openLocationSettings(),
                 child: const Text('Activar GPS'),
               )
-            else if (_locationIssue ==
-                LocationIssue.permissionDeniedForever)
+            else if (_locationIssue == LocationIssue.permissionDeniedForever)
               FilledButton(
                 onPressed: () => _locationService.openAppSettings(),
                 child: const Text('Abrir ajustes de la app'),

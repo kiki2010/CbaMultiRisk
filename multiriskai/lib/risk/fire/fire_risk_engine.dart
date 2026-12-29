@@ -88,10 +88,11 @@ class FireRiskEngine {
           .where((r) => r.day.isAfter(imageDay))
           .fold(0.0, (sum, r) => sum + r.precipitation24hMm);
       if (rain >= rainInvalidatesImageMm) {
-        satellite = FireSatelliteAnalysis(warnings: [
-          'Satelite no usado: llovio ${rain.toStringAsFixed(1)} mm '
-              'despues de la imagen.',
-        ]);
+        imageWarnings.add(
+          'Llovio ${rain.toStringAsFixed(1)} mm despues de la imagen '
+          '(${acquired.day}/${acquired.month}): el satelite puede '
+          'mostrar la vegetacion mas seca de lo que esta hoy.',
+        );
       } else if (history.first.day.difference(imageDay).inDays > 1) {
         imageWarnings.add(
           'No hay datos para verificar toda la lluvia posterior a la imagen.',

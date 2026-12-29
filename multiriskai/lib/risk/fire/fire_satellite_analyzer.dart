@@ -2,7 +2,6 @@
 Fire Satellite Analyzer
   File Location: lib/risk/fire/fire_satellite_analyzer.dart
 */
-
 import '../../models/satellite/spectral_index_models.dart';
 import 'models/fire_risk_input.dart';
 
@@ -49,9 +48,9 @@ class FireSatelliteAnalyzer {
     FireSatelliteAnalysis unavailable(String reason) =>
         FireSatelliteAnalysis(warnings: ['Satelite no usado: $reason']);
 
-    final composite = input.spectralComposite;
+    final rasters = input.spectralRasters;
     final acquired = input.spectralAcquiredAtUtc;
-    if (composite == null || acquired == null) {
+    if (rasters == null || acquired == null) {
       return unavailable('no hay imagen con fecha.');
     }
 
@@ -59,15 +58,11 @@ class FireSatelliteAnalyzer {
     if (age.isNegative) return unavailable('la fecha de la imagen es futura.');
     if (age > config.maxAge) return unavailable('la imagen es demasiado vieja.');
 
-    final SpectralIndexRaster ndmi;
-    final SpectralIndexRaster ndwi;
-    final SpectralIndexRaster ndvi;
-    try {
-      ndmi = composite.rasterFor(SpectralIndexType.ndmi);
-      ndwi = composite.rasterFor(SpectralIndexType.ndwi);
-      ndvi = composite.rasterFor(SpectralIndexType.ndvi);
-    } catch (_) {
-      return unavailable('falta algun indice en la composicion.');
+    final ndmi = rasters[SpectralIndexType.ndmi];
+    final ndwi = rasters[SpectralIndexType.ndwi];
+    final ndvi = rasters[SpectralIndexType.ndvi];
+    if (ndmi == null || ndwi == null || ndvi == null) {
+      return unavailable('falta algun indice.');
     }
 
     final size = ndmi.width * ndmi.height;
@@ -159,10 +154,9 @@ class FireSatelliteAnalyzer {
   }
 
   int _seasonDistance(DateTime a, DateTime b) {
-    int dayOfYear(DateTime d) =>
-        DateTime.utc(d.year, d.month, d.day)
-            .difference(DateTime.utc(d.year))
-            .inDays;
+    int dayOfYear(DateTime d) => DateTime.utc(d.year, d.month, d.day)
+        .difference(DateTime.utc(d.year))
+        .inDays;
     final diff = (dayOfYear(a) - dayOfYear(b)).abs();
     return diff > 182 ? 365 - diff : diff;
   }
