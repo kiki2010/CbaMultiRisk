@@ -10,7 +10,6 @@ MADE BY KIKI! 🖥️
 import '../../../models/weather/weather_observation.dart';
 import '../../../models/satellite/spectral_index_models.dart';
 
-// Datos necesarios para calcular el FWI
 class FireWeatherDailyRecord {
   final DateTime observedAtUtc;
 
@@ -19,7 +18,15 @@ class FireWeatherDailyRecord {
   final double windSpeedKmh;
   final double precipitation24hMm;
 
+  final DateTime? localDate;
+
+  DateTime get day =>
+      localDate ??
+      DateTime.utc(
+          observedAtUtc.year, observedAtUtc.month, observedAtUtc.day);
+
   const FireWeatherDailyRecord({
+    this.localDate,
     required this.observedAtUtc,
     required this.temperatureCelsius,
     required this.relativeHumidityPercent,
@@ -28,7 +35,18 @@ class FireWeatherDailyRecord {
   });
 }
 
-// Entrada para el motor de calculo de riesgo de incendios
+class NdmiHistorySample {
+  final DateTime acquiredAtUtc;
+  final double medianNdmi;
+  final double validFraction;
+
+  const NdmiHistorySample({
+    required this.acquiredAtUtc,
+    required this.medianNdmi,
+    required this.validFraction,
+  });
+}
+
 class FireRiskInput {
   final DateTime evaluatedAtUtc;
 
@@ -40,13 +58,13 @@ class FireRiskInput {
   final List<FireWeatherDailyRecord> fwiWeatherHistory;
 
   final TemporalSpectralComposite? spectralComposite;
+  final DateTime? spectralAcquiredAtUtc;
+  final List<NdmiHistorySample> ndmiHistory;
 
   final SpectralIndexRaster? nbrRaster;
 
   final double? gpmPrecipitation24hMm;
-
   final DateTime? gpmAcquiredAtUtc;
-
   final double? gpmValidFraction;
 
   const FireRiskInput({
@@ -54,9 +72,11 @@ class FireRiskInput {
     required this.latitude,
     required this.longitude,
     this.currentWeather,
-    this.fwiWeatherHistory  = const [],
-    this.nbrRaster,
+    this.fwiWeatherHistory = const [],
     this.spectralComposite,
+    this.spectralAcquiredAtUtc,
+    this.ndmiHistory = const [],
+    this.nbrRaster,
     this.gpmPrecipitation24hMm,
     this.gpmAcquiredAtUtc,
     this.gpmValidFraction,
