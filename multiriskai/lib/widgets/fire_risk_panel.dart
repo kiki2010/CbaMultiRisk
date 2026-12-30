@@ -11,7 +11,6 @@ import '../risk/fire/models/fire_risk_result.dart';
 import '../services/satellite/sentinel/sentinel_hub.dart';
 import '../services/weather/fwi_history_service.dart';
 import '../services/weather/open_meteo_history.dart';
-import 'map_legend.dart';
 import '../services/satellite/sentinel/ndmi_history.dart';
 import 'risk_widgets.dart';
 

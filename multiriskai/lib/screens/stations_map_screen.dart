@@ -25,10 +25,9 @@ import '../services/satellite/terrain/open_topography_service.dart';
 import '../services/satellite/satellite_cache_store.dart';
 import '../services/shared/secret_redactor.dart';
 import '../services/satellite/sentinel/sentinel_hub.dart';
-import '../services/satellite/sentinel/spectral_index_renderer.dart';
 import '../services/weather/station_service.dart';
 import '../services/satellite/terrain/terrain_geotiff_decoder.dart';
-import '../services/satellite/terrain/terrain_renderer.dart';
+import '../services/shared/raster_renderer.dart';
 
 // Widgets ~(￣▽￣)~*
 import '../widgets/fire_risk_panel.dart';
@@ -704,12 +703,44 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                 onTap: () => _mapController.move(userPoint, 11.5),
               ),
               const SizedBox(height: 10),
-              _sideMapButton(
+                            _sideMapButton(
                 icon: Icons.satellite_alt,
-                tooltip: 'Índice $activeIndexName (mantener para cambiar)',
+                tooltip: 'Mostrar/ocultar índice satelital',
                 active: _showOverlay,
                 onTap: () => setState(() => _showOverlay = !_showOverlay),
-                onLongPress: _cycleSpectralIndex,
+              ),
+              const SizedBox(height: 4),
+              Material(
+                color: _showOverlay
+                    ? const Color(0xFF0B3C49)
+                    : const Color(0xE6E8F3F1),
+                borderRadius: BorderRadius.circular(10),
+                elevation: 2,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () {
+                    _cycleSpectralIndex();
+                    if (!_showOverlay) {
+                      setState(() => _showOverlay = true);
+                    }
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
+                    child: Text(
+                      activeIndexName,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: _showOverlay
+                            ? Colors.white
+                            : const Color(0xFF0B3C49),
+                      ),
+                    ),
+                  ),
+                ),
               ),
               const SizedBox(height: 6),
               _sideMapButton(
@@ -875,9 +906,9 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
               ),
             ],
           ),
-        if (_showOverlay && activeImage != null && _activeBounds != null)
+          if (_showOverlay && activeImage != null && _activeBounds != null)
           OverlayImageLayer(
-            key: const ValueKey('indexLayer'),
+            key: ValueKey('indexLayer_${_selectedIndex.name}_${_activeCacheKey ?? 'none'}'),
             overlayImages: [
               OverlayImage(
                 imageProvider: activeImage,
@@ -888,7 +919,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
                 opacity: _showTerrainOverlay && _terrainImage != null
                     ? _indexOpacityOverTerrain
                     : 1,
-                gaplessPlayback: true,
+                gaplessPlayback: false,
               ),
             ],
           ),
