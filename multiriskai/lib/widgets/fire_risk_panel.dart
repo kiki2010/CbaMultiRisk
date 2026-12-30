@@ -11,11 +11,9 @@ import '../risk/fire/models/fire_risk_result.dart';
 import '../services/satellite/sentinel/sentinel_hub.dart';
 import '../services/weather/fwi_history_service.dart';
 import '../services/weather/open_meteo_history.dart';
-import 'fire_risk_card.dart';
 import 'map_legend.dart';
-import 'risk_indicator.dart';
-import 'weather_strip.dart';
 import '../services/satellite/sentinel/ndmi_history.dart';
+import 'risk_widgets.dart';
 
 class FireRiskPanel extends StatefulWidget {
   const FireRiskPanel({
@@ -187,39 +185,23 @@ class _FireRiskPanelState extends State<FireRiskPanel> {
     WeatherItem item(IconData i, String l, double? v, String u) => WeatherItem(
         icon: i, label: l, value: v?.toStringAsFixed(1), unit: u);
 
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.45),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _legend,
-              FireRiskCard(
-                result: _result,
-                loading: _loading,
-                mascot: const Center(
-                    child: Text('', style: TextStyle(fontSize: 32))),
-              ),
-              const RiskIndicator(
-                title: 'Flood risk',
-                icon: Icons.flood,
-                mascot: Center(
-                    child: Text('', style: TextStyle(fontSize: 32))),
-              ),
-              WeatherStrip(items: [
-                item(Icons.thermostat, 'Temperatura',
-                    o?.temperatureCelsius, '°C'),
-                item(Icons.water_drop, 'Humedad', o?.humidityPercent, '%'),
-                item(Icons.air, 'Viento',
-                    wind == null ? null : wind * 3.6, 'km/h'),
-                item(Icons.umbrella, 'Lluvia hoy',
-                    o?.precipitationTotalMm, 'mm'),
-              ]),
-            ],
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _legend,
+          FireRiskCard(result: _result, loading: _loading),
+          const RiskIndicator(
+            title: 'Riesgo de inundación',
+            icon: Icons.flood,
           ),
-        ),
+          WeatherStrip(items: [
+            item(Icons.thermostat, 'Temperatura', o?.temperatureCelsius, '°C'),
+            item(Icons.water_drop, 'Humedad', o?.humidityPercent, '%'),
+            item(Icons.air, 'Viento', wind == null ? null : wind * 3.6, 'km/h'),
+            item(Icons.umbrella, 'Lluvia hoy', o?.precipitationTotalMm, 'mm'),
+          ]),
+        ],
       ),
     );
   }

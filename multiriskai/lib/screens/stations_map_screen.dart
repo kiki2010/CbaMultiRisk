@@ -32,7 +32,6 @@ import '../services/satellite/terrain/terrain_renderer.dart';
 
 // Widgets ~(￣▽￣)~*
 import '../widgets/fire_risk_panel.dart';
-import '../widgets/layers_sheet.dart';
 
 class StationsMapScreen extends StatefulWidget {
   final String apiKey;
@@ -114,6 +113,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   LocationIssue? _locationIssue;
   bool _showCircles = true;
   bool _showOverlay = true;
+  bool _isMapExpanded = false;
 
   @override
   void initState() {
@@ -620,101 +620,27 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     );
   }
 
-  // Menú de capas (índice, radio y visibilidad)
-  void _openLayers() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => LayersSheet<SpectralIndexType, double>(
-        indexOptions: const {
-          SpectralIndexType.ndvi: 'NDVI',
-          SpectralIndexType.ndmi: 'NDMI',
-          SpectralIndexType.ndwi: 'NDWI',
-        },
-        selectedIndex: _selectedIndex,
-        radiusOptions: _radiusOptionsKm,
-        selectedRadius: _selectedRadiusKm,
-        showIndex: _showOverlay,
-        showTerrain: _showTerrainOverlay,
-        showRain: _showRain,
-        showCircles: _showCircles,
-        onIndexChanged: (index) {
-          setState(() {
-            _selectedIndex = index;
-            _indexErrorMessage = null;
-          });
-          if (!_memoryImages.containsKey(index) && _areaOfInterest != null) {
-            _loadSatelliteLayer(_areaOfInterest!);
-          }
-        },
-        onRadiusChanged: (v) => setState(() => _selectedRadiusKm = v),
-        onShowIndexChanged: (v) => setState(() => _showOverlay = v),
-        onShowTerrainChanged: (v) => setState(() {
-          _showTerrainOverlay = v;
-          _terrainHiddenByUser = !v;
-        }),
-        onShowRainChanged: (v) => setState(() => _showRain = v),
-        onShowCirclesChanged: (v) => setState(() => _showCircles = v),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final location = _userLocation;
-
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('MultiRisk'),
-        actions: [
-          IconButton(
-            onPressed: _isLoading || _isLoadingIndex || _isLoadingTerrain
-                ? null
-                : () => _loadLocationAndStations(forceRefresh: true),
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Actualizar',
-          ),
-        ],
-      ),
-      body: _buildContent(),
-      // Referencias + riesgos + clima
-      bottomNavigationBar: location == null
+      appBar: _isMapExpanded
           ? null
-          : FireRiskPanel(
-              apiKey: widget.apiKey,
-              sentinel: _sentinelHubService,
-              stations: _selectedStations,
-              latitude: location.latitude,
-              longitude: location.longitude,
-              selectedIndex: _selectedIndex,
-              observation: _weather?.observation,
-              rasters: _rasters,
-              bounds: _activeBounds,
-              acquiredAtUtc: _activeAcquisitionDate,
-            ),
-      floatingActionButton: location == null
-          ? null
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FloatingActionButton.small(
-                  heroTag: 'layers',
-                  onPressed: _openLayers,
-                  tooltip: 'Capas',
-                  child: const Icon(Icons.layers),
-                ),
-                const SizedBox(height: 8),
-                FloatingActionButton.small(
-                  heroTag: 'mylocation',
-                  onPressed: () => _mapController.move(
-                    LatLng(location.latitude, location.longitude),
-                    11.5,
-                  ),
-                  tooltip: 'Centrar en mi ubicación',
-                  child: const Icon(Icons.my_location),
+          : AppBar(
+              title: const Text('MultiRisk'),
+              actions: [
+                IconButton(
+                  onPressed: _isLoading || _isLoadingIndex || _isLoadingTerrain
+                      ? null
+                      : () => _loadLocationAndStations(forceRefresh: true),
+                  icon: const Icon(Icons.refresh),
+                  tooltip: 'Actualizar',
                 ),
               ],
             ),
+      body: SafeArea(
+        top: _isMapExpanded,
+        child: _buildContent(),
+      ),
     );
   }
 
@@ -736,154 +662,190 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       return _buildFullError();
     }
 
-    final userPoint = LatLng(
-      _userLocation!.latitude,
-      _userLocation!.longitude,
-    );
-
-    final visibleStations = _allStations
-        .where((station) => station.distanceKm <= _selectedRadiusKm)
-        .toList();
-
+    final location = _userLocation!;
+    final userPoint = LatLng(location.latitude, location.longitude);
     final selectedStations = _selectedStations;
-    final selectedIds = {
-      for (final station in selectedStations) station.station.id,
-    };
-
-    final otherVisibleStations = visibleStations.where(
-      (station) => !selectedIds.contains(station.station.id),
-    );
-
     final activeImage = _memoryImages[_selectedIndex];
     final activeIndexName = _selectedIndex.name.toUpperCase();
 
-    return Stack(
+    final mapArea = Stack(
       children: [
         _buildMap(
           userPoint: userPoint,
           selectedStations: selectedStations,
-          otherVisibleStations: otherVisibleStations,
           activeImage: activeImage,
         ),
-        if (_isLoading || _isLoadingIndex)
+        if (_isLoading || _isLoadingIndex || _isLoadingTerrain)
           const Positioned(
             top: 0,
             left: 0,
             right: 0,
-            child: LinearProgressIndicator(),
-          ),
-        if (_isLoadingIndex)
-          Positioned(
-            top: 12,
-            right: 12,
-            child: Chip(
-              avatar: const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              label: Text('Cargando $activeIndexName'),
-            ),
-          )
-        else if (activeImage != null && _showOverlay)
-          Positioned(
-            top: 12,
-            right: 12,
-            child: Chip(
-              avatar: const Icon(Icons.satellite_alt, size: 18),
-              label: Text(
-                _activeAcquisitionDate == null
-                    ? '$activeIndexName activo'
-                    : '$activeIndexName · '
-                        '${_activeAcquisitionDate!.day}/'
-                        '${_activeAcquisitionDate!.month}',
-              ),
-            ),
+            child: LinearProgressIndicator(minHeight: 3),
           ),
         Positioned(
-          left: 12,
-          right: 12,
-          top: 60,
+          top: 10,
+          right: 10,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              if (_isLoadingTerrain)
-                const Chip(label: Text('Cargando relieve...'))
-              else if (_showTerrainOverlay && _terrainRaster != null)
-                Chip(
-                  label: Text(
-                    'Relieve: ${_terrainRaster!.minElevation.round()}–'
-                    '${_terrainRaster!.maxElevation.round()} m',
-                  ),
-                ),
-              if (_indexErrorMessage != null)
-                Card(
-                  color: Theme.of(context).colorScheme.errorContainer,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      'Error al obtener $activeIndexName:\n'
-                      '$_indexErrorMessage',
-                      maxLines: 4,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              if (_terrainErrorMessage != null)
-                Card(
-                  color: Theme.of(context).colorScheme.errorContainer,
-                  child: ListTile(
-                    title: const Text('Error al obtener el relieve'),
-                    subtitle: Text(
-                      _terrainErrorMessage!,
-                      maxLines: 4,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: TextButton(
-                      onPressed: _areaOfInterest == null
-                          ? null
-                          : () => _loadTerrainLayer(_areaOfInterest!.bounds),
-                      child: const Text('Reintentar'),
-                    ),
-                  ),
-                ),
+              _sideMapButton(
+                icon: _isMapExpanded
+                    ? Icons.close_fullscreen
+                    : Icons.open_in_full,
+                tooltip: _isMapExpanded ? 'Contraer mapa' : 'Pantalla completa',
+                active: _isMapExpanded,
+                onTap: () => setState(() => _isMapExpanded = !_isMapExpanded),
+              ),
+              const SizedBox(height: 6),
+              _sideMapButton(
+                icon: Icons.my_location,
+                tooltip: 'Centrar en mi ubicación',
+                active: false,
+                onTap: () => _mapController.move(userPoint, 11.5),
+              ),
+              const SizedBox(height: 10),
+              _sideMapButton(
+                icon: Icons.satellite_alt,
+                tooltip: 'Índice $activeIndexName (mantener para cambiar)',
+                active: _showOverlay,
+                onTap: () => setState(() => _showOverlay = !_showOverlay),
+                onLongPress: _cycleSpectralIndex,
+              ),
+              const SizedBox(height: 6),
+              _sideMapButton(
+                icon: Icons.terrain,
+                tooltip: 'Relieve',
+                active: _showTerrainOverlay,
+                onTap: () => setState(() {
+                  _showTerrainOverlay = !_showTerrainOverlay;
+                  _terrainHiddenByUser = !_showTerrainOverlay;
+                }),
+              ),
+              const SizedBox(height: 6),
+              _sideMapButton(
+                icon: Icons.water_drop,
+                tooltip: 'Lluvia',
+                active: _showRain,
+                onTap: () => setState(() => _showRain = !_showRain),
+              ),
+              const SizedBox(height: 6),
+              _sideMapButton(
+                icon: Icons.adjust,
+                tooltip: 'Cobertura de estaciones',
+                active: _showCircles,
+                onTap: () => setState(() => _showCircles = !_showCircles),
+              ),
             ],
           ),
         ),
-        if (_errorMessage != null || (!_isLoading && visibleStations.isEmpty))
+        if (_indexErrorMessage != null ||
+            _terrainErrorMessage != null ||
+            _errorMessage != null)
           Positioned(
-            left: 12,
-            right: 64, // deja libres los botones
-            bottom: 16,
+            left: 10,
+            right: 58,
+            bottom: 10,
             child: Card(
+              color: Theme.of(context).colorScheme.errorContainer,
               child: Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(8),
                 child: Text(
-                  _errorMessage ?? _emptyMessage(),
-                  textAlign: TextAlign.center,
+                  _errorMessage ??
+                      _indexErrorMessage ??
+                      _terrainErrorMessage!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
-              ),
-            ),
-          )
-        else
-          Positioned(
-            left: 12,
-            top: 12,
-            child: Chip(
-              label: Text(
-                '${visibleStations.length} estaciones '
-                'en ${_selectedRadiusKm.toInt()} km',
               ),
             ),
           ),
       ],
+    );
+
+    if (_isMapExpanded) {
+      return SizedBox.expand(child: mapArea);
+    }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: SizedBox(
+              height: MediaQuery.sizeOf(context).height * 0.40,
+              child: mapArea,
+            ),
+          ),
+        ),
+        Expanded(
+          child: FireRiskPanel(
+            apiKey: widget.apiKey,
+            sentinel: _sentinelHubService,
+            stations: selectedStations,
+            latitude: location.latitude,
+            longitude: location.longitude,
+            selectedIndex: _selectedIndex,
+            observation: _weather?.observation,
+            rasters: _rasters,
+            bounds: _activeBounds,
+            acquiredAtUtc: _activeAcquisitionDate,
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _cycleSpectralIndex() {
+    const order = [
+      SpectralIndexType.ndvi,
+      SpectralIndexType.ndmi,
+      SpectralIndexType.ndwi,
+    ];
+    final next = order[(order.indexOf(_selectedIndex) + 1) % order.length];
+    setState(() {
+      _selectedIndex = next;
+      _indexErrorMessage = null;
+    });
+    if (!_memoryImages.containsKey(next) && _areaOfInterest != null) {
+      _loadSatelliteLayer(_areaOfInterest!);
+    }
+  }
+
+  Widget _sideMapButton({
+    required IconData icon,
+    required String tooltip,
+    required bool active,
+    required VoidCallback onTap,
+    VoidCallback? onLongPress,
+  }) {
+    final bg = active ? const Color(0xFF146C7E) : const Color(0xE6E8F3F1);
+    final fg = active ? Colors.white : const Color(0xFF0B3C49);
+
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: bg,
+        shape: const CircleBorder(),
+        elevation: 2,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: Icon(icon, size: 20, color: fg),
+          ),
+        ),
+      ),
     );
   }
 
   Widget _buildMap({
     required LatLng userPoint,
     required List<NearbyStation> selectedStations,
-    required Iterable<NearbyStation> otherVisibleStations,
     required MemoryImage? activeImage,
   }) {
     return FlutterMap(
@@ -961,32 +923,57 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
           ),
         MarkerLayer(
           markers: [
-            for (final s in otherVisibleStations)
-              _buildStationMarker(s, isSelected: false),
-            for (final s in selectedStations)
-              _buildStationMarker(s, isSelected: true),
+            for (final s in selectedStations) _buildStationMarker(s),
+            _buildUserMarker(userPoint),
           ],
         ),
       ],
     );
   }
 
-  Marker _buildStationMarker(
-    NearbyStation item, {
-    required bool isSelected,
-  }) {
+  Marker _buildUserMarker(LatLng userPoint) {
+    return Marker(
+      point: userPoint,
+      width: 36,
+      height: 36,
+      child: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFF146C7E).withAlpha(45),
+          shape: BoxShape.circle,
+        ),
+        child: const Center(
+          child: Icon(
+            Icons.person_pin_circle,
+            color: Color(0xFF0B3C49),
+            size: 28,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Marker _buildStationMarker(NearbyStation item) {
     final station = item.station;
+    final isNearest = station.id == _nearestStation?.station.id;
 
     return Marker(
       point: LatLng(station.latitude, station.longitude),
-      width: isSelected ? 52 : 44,
-      height: isSelected ? 52 : 44,
+      width: 24,
+      height: 24,
       child: GestureDetector(
         onTap: () => _showStationDetails(item),
-        child: Icon(
-          isSelected ? Icons.pin_drop : Icons.location_on,
-          color: isSelected ? Colors.deepOrange : Colors.red,
-          size: isSelected ? 46 : 38,
+        child: Center(
+          child: Container(
+            width: isNearest ? 14 : 11,
+            height: isNearest ? 14 : 11,
+            decoration: BoxDecoration(
+              color: isNearest
+                  ? const Color(0xFF0B3C49)
+                  : const Color(0xFF52B7A0),
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 2),
+            ),
+          ),
         ),
       ),
     );
@@ -997,30 +984,18 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     required bool isNearest,
   }) {
     final coverage = CoverageCircle.fromStation(item.station);
-    final color = isNearest ? Colors.deepOrange : Colors.orange;
+    final color = isNearest
+        ? const Color(0xFF146C7E)
+        : const Color(0xFF8FB9A8);
 
     return CircleMarker(
       point: LatLng(coverage.latitude, coverage.longitude),
       radius: coverage.radiusMeter,
       useRadiusInMeter: true,
-      color: color.withAlpha(isNearest ? 70 : 40),
+      color: color.withAlpha(isNearest ? 45 : 30),
       borderColor: color,
-      borderStrokeWidth: isNearest ? 3 : 1.5,
+      borderStrokeWidth: isNearest ? 2 : 1.2,
     );
-  }
-
-  String _emptyMessage() {
-    final nearestStation = _nearestStation;
-
-    if (nearestStation == null) {
-      return 'No hay estaciones cerca de ti';
-    }
-
-    return 'No hay estaciones dentro de '
-        '${_selectedRadiusKm.toInt()} km. '
-        'La más cercana está a '
-        '${nearestStation.distanceKm.toStringAsFixed(1)} km. '
-        'Probá ampliar el radio.';
   }
 
   Widget _buildFullError() {
