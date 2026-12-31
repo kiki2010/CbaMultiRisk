@@ -84,7 +84,7 @@ class OpenTopographyService {
     final selectedDataSet = dataSet ?? selectDataSetForBounds(bounds);
 
     final uri = Uri.https('portal.opentopography.org', '/API/globaldem', {
-      'demtype': selectedDataSet,
+      'demtype': selectedDataSet.demType,
       'south': '${bounds.south}',
       'north': '${bounds.north}',
       'west': '${bounds.west}',
