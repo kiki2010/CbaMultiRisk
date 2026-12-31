@@ -1,7 +1,7 @@
 /*
 Map + Stations + Satellite + Risk Screen
   File location: ../lib/screens/stations_map_screen.dart
-  Date: 29 / 12 / 2026
+  Date: 31 / 12 / 2026
 
   Made by 'Kiki' 💻
 */
@@ -14,9 +14,12 @@ import 'package:latlong2/latlong.dart';
 import 'package:multiriskai/services/satellite/precipitation/gpm_rain_service.dart';
 import 'package:path_provider/path_provider.dart';
 
+// Models ¯\(°_o)/¯
 import '../models/geo/geo_models.dart';
 import '../models/satellite/spectral_index_models.dart';
 import '../models/weather/station_models.dart';
+
+// Services ╰(*°▽°*)╯
 import '../services/shared/aoi_service.dart';
 import '../services/shared/geotiff_decoder.dart';
 import '../services/location_service.dart';
@@ -26,6 +29,7 @@ import '../services/satellite/satellite_cache_store.dart';
 import '../services/shared/secret_redactor.dart';
 import '../services/satellite/sentinel/sentinel_hub.dart';
 import '../services/weather/station_service.dart';
+import '../services/weather/weather_history_service.dart';
 import '../services/satellite/terrain/terrain_geotiff_decoder.dart';
 import '../services/shared/raster_renderer.dart';
 
@@ -68,6 +72,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   final _terrainDecoder = TerrainGeoTiffDecoder();
 
   late final StationService _stationService;
+  late final WeatherHistoryService _weatherHistoryService;
   late final SentinelHubService _sentinelHubService;
   late final OpenTopographyService _openTopographyService;
 
@@ -119,6 +124,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     super.initState();
 
     _stationService = StationService(apiKey: widget.apiKey);
+    _weatherHistoryService = WeatherHistoryService(apiKey: widget.apiKey);
     _sentinelHubService = SentinelHubService(
       clientId: widget.sentinelClientId,
       clientSecret: widget.sentinelClientSecret,
@@ -131,6 +137,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
   @override
   void dispose() {
     _stationService.dispose();
+    _weatherHistoryService.dispose();
     _sentinelHubService.dispose();
     _mapController.dispose();
     _openTopographyService.dispose();
@@ -154,13 +161,25 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
 
       setState(() => _userLocation = location);
 
-      final nearby = await _stationService.fetchNearbyStations(
-        userLat: location.latitude,
-        userLon: location.longitude,
-        forceRefresh: forceRefresh,
-      );
-      if (!mounted) return;
+      List<NearbyStation> nearby = const [];
 
+      try {
+        nearby = await _stationService.fetchNearbyStations(
+          userLat: location.latitude,
+          userLon: location.longitude,
+          forceRefresh: forceRefresh,
+        );
+      } on StationException catch (e) {
+        debugPrint(
+          '[StationsMap] ${e.message} | ${e.technicalDetail ?? ""}',
+        );
+
+        if (mounted) {
+          setState(() => _errorMessage = e.message);
+        }
+      }
+
+      if (!mounted) return;
       setState(() => _allStations = nearby);
 
       final selectedStations = _selectedStations;
@@ -191,14 +210,6 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
         _locationIssue = e.issue;
         _allStations = const [];
       });
-    } on StationException catch (e) {
-      if (!mounted) return;
-
-      debugPrint('[StationsMap] ${e.message} | ${e.technicalDetail ?? ""}');
-      setState(() {
-        _errorMessage = e.message;
-        _allStations = const [];
-      });
     } catch (e) {
       if (!mounted) return;
 
@@ -217,6 +228,13 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     List<NearbyStation> stations, {
     required bool forceRefresh,
   }) async {
+    if (stations.isEmpty) {
+      if (mounted) {
+        setState(() => _weather = null);
+      }
+      return;
+    }
+
     try {
       final weather = await selectClosestObservation(
         stations: stations,
@@ -385,9 +403,9 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
     });
 
     try {
+      // Selecciona segun configuración ￣へ￣
       final download = await _openTopographyService.fetchDem(
         bounds: bounds,
-        dataSet: TerrainDataSet.anadem,
       );
 
       final appDirectory = await getApplicationSupportDirectory();
@@ -410,7 +428,7 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
       });
 
       debugPrint(
-        '[Terrain] DTM cargado: '
+        '[Terrain] DEM cargado: '
         '${terrainRaster.width}x${terrainRaster.height} | '
         'mín=${terrainRaster.minElevation.toStringAsFixed(1)} m | '
         'máx=${terrainRaster.maxElevation.toStringAsFixed(1)} m | '
@@ -812,8 +830,8 @@ class _StationsMapScreenState extends State<StationsMapScreen> {
         ),
         Expanded(
           child: FireRiskPanel(
-            apiKey: widget.apiKey,
             sentinel: _sentinelHubService,
+            weatherHistory: _weatherHistoryService,
             stations: selectedStations,
             latitude: location.latitude,
             longitude: location.longitude,
