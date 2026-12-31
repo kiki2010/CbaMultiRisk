@@ -1,5 +1,10 @@
+/*
+Fire Risk Panel
+MADE BY KIKI
+31 / 12 / 2026
+*/
+
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 
 import '../models/geo/geo_models.dart';
 import '../models/satellite/spectral_index_models.dart';
@@ -8,16 +13,15 @@ import '../models/weather/weather_observation.dart';
 import '../risk/fire/fire_risk_engine.dart';
 import '../risk/fire/models/fire_risk_input.dart';
 import '../risk/fire/models/fire_risk_result.dart';
-import '../services/satellite/sentinel/sentinel_hub.dart';
-import '../services/weather/fwi_history_service.dart';
-import '../services/weather/open_meteo_history.dart';
 import '../services/satellite/sentinel/ndmi_history.dart';
+import '../services/satellite/sentinel/sentinel_hub.dart';
+import '../services/weather/weather_history_service.dart';
 import 'risk_widgets.dart';
 
 class FireRiskPanel extends StatefulWidget {
   const FireRiskPanel({
     super.key,
-    required this.apiKey,
+    required this.weatherHistory,
     required this.sentinel,
     required this.stations,
     required this.latitude,
@@ -29,7 +33,7 @@ class FireRiskPanel extends StatefulWidget {
     this.acquiredAtUtc,
   });
 
-  final String apiKey;
+  final WeatherHistoryService weatherHistory;
   final SentinelHubService sentinel;
   final List<NearbyStation> stations;
   final double latitude;
@@ -45,11 +49,8 @@ class FireRiskPanel extends StatefulWidget {
 }
 
 class _FireRiskPanelState extends State<FireRiskPanel> {
-  final _client = http.Client();
   final _engine = FireRiskEngine();
 
-  String? _weatherKey;
-  Future<List<FireWeatherDailyRecord>>? _weatherData;
   FireRiskResult? _result;
   bool _loading = true;
   int _request = 0;
@@ -72,58 +73,20 @@ class _FireRiskPanelState extends State<FireRiskPanel> {
     }
   }
 
-  @override
-  void dispose() {
-    _client.close();
-    super.dispose();
-  }
-
-  // Base mundial (Open-Meteo); los días de la estación la reemplazan
-  Future<List<FireWeatherDailyRecord>> _fetchWeather() async {
-    final byDay = <DateTime, FireWeatherDailyRecord>{};
-    try {
-      final global = await fetchOpenMeteoHistory(
-          _client, widget.latitude, widget.longitude);
-      for (final r in global) {
-        byDay[r.day] = r;
-      }
-    } catch (e) {
-      debugPrint('[FWI] Open-Meteo: ${e.runtimeType}');
-    }
-
-    if (widget.stations.isNotEmpty) {
-      final history = await FwiHistoryService(
-        apiKey: widget.apiKey,
-        client: _client,
-      ).fetch(stationId: widget.stations.first.station.id);
-      for (final r in history.records) {
-        byDay[r.day] = r;
-      }
-      debugPrint('[FWI] días de estación: ${history.records.length}');
-    }
-    debugPrint('[FWI] días totales: ${byDay.length}');
-    return byDay.values.toList();
-  }
-
   Future<void> _load() async {
     final request = ++_request;
-    final now = DateTime.now();
-    final key = '${widget.latitude.toStringAsFixed(2)},'
-        '${widget.longitude.toStringAsFixed(2)},'
-        '${widget.stations.isEmpty ? '' : widget.stations.first.station.id},'
-        '${now.day}-${now.hour}';
-    if (key != _weatherKey) {
-      _weatherKey = key;
-      _weatherData = _fetchWeather();
-    }
-
     final rasters = widget.rasters;
     final bounds = widget.bounds;
     final acquired = widget.acquiredAtUtc;
     FireRiskResult? result;
 
     try {
-      final weather = await _weatherData!;
+      final weather = await widget.weatherHistory.fetchDailyHistory(
+        latitude: widget.latitude,
+        longitude: widget.longitude,
+        stationId: widget.stations.isEmpty ? null : widget.stations.first.station.id,
+      );
+
       var ndmi = <NdmiHistorySample>[];
       if (rasters != null && bounds != null && acquired != null) {
         try {
@@ -133,6 +96,7 @@ class _FireRiskPanelState extends State<FireRiskPanel> {
           debugPrint('[FWI] NDMI: $e');
         }
       }
+
       result = _engine.evaluate(FireRiskInput(
         evaluatedAtUtc: DateTime.now().toUtc(),
         latitude: widget.latitude,
@@ -142,9 +106,7 @@ class _FireRiskPanelState extends State<FireRiskPanel> {
         spectralAcquiredAtUtc: acquired,
         ndmiHistory: ndmi,
       ));
-      if (weather.isEmpty) _weatherKey = null; // reintentar luego
     } catch (e) {
-      _weatherKey = null;
       debugPrint('[FWI] ${e.runtimeType}');
     }
 

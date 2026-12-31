@@ -1,5 +1,10 @@
-// lib/services/satellite/sentinel/ndmi_history.dart
-// ignore_for_file: avoid_print
+/*
+NDMI History (esto sirve para el calculo de riesgo de incendio)
+  29 / 12 / 2026
+
+  MADE BY KIKI :P
+*/
+
 import 'dart:convert';
 import 'dart:io';
 

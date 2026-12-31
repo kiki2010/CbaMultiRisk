@@ -1,3 +1,9 @@
+/*
+Risk Widget
+MADE BY KIKI
+31 / 12 / 2026
+*/
+
 import 'package:flutter/material.dart';
 import '../risk/fire/models/fire_risk_result.dart';
 

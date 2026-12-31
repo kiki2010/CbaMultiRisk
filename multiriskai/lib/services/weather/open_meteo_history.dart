@@ -1,4 +1,10 @@
-// Si todo falla, open meteo
+/*
+Si todo falla, open meteo
+  30 / 12 / 2026
+
+  MADE BY KIKI :P
+*/
+
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../../risk/fire/models/fire_risk_input.dart';
